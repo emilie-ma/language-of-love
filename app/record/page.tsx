@@ -35,6 +35,43 @@ import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
 import { langName } from "@/lib/languages";
 
+/**
+ * Diverse "exploration" prompt seeds for the dice (🎲) sheet. Each seed is a
+ * short, English, type-driven hint — the recorder taps one and we just show
+ * the text on camera (no translation; it's a prompt about WHAT to say, not
+ * the literal line to read aloud).
+ */
+const INSPO_SEEDS: readonly string[] = [
+  "Tell them what made you smile this morning",
+  "Ask them what they're craving today",
+  "Make up a silly compliment for them",
+  "Plan something for this weekend",
+  "Share one tiny win from today",
+  "Say one thing you're proud of them for",
+  "Whisper their name and one nice thing",
+  "Describe a memory you keep thinking about",
+  "Tell them what you're listening to right now",
+  "Ask what they need this week",
+  "Share a small worry you've been carrying",
+  "Try a phrase you've been practicing",
+  "Tell them what dinner you'd cook for them",
+  "Describe how their voice makes you feel",
+  "Promise them one tiny thing",
+  "Read them one line from your day",
+];
+
+const SUPPORTED_LANG_CODES: readonly string[] = [
+  "en",
+  "es",
+  "fr",
+  "ko",
+  "zh",
+  "ja",
+  "pt",
+  "de",
+  "it",
+];
+
 function clampTwoLines(text: string, perLine = 42): string {
   if (!text) return text;
   const max = perLine * 2;
@@ -65,14 +102,17 @@ function RecordContent() {
     seconds,
     totalSeconds,
     segments,
+    pendingSegment,
     recognitionSupported,
     liveTranscript,
     toast,
-    maxSegments,
+    targetSegments,
     maxTotalSeconds,
     requestCamera,
     startSegment,
     endSegment,
+    confirmPendingSegment,
+    discardPendingSegment,
     removeSegment,
     resetSegments,
     finalize,
@@ -84,7 +124,7 @@ function RecordContent() {
   const [cueIndex, setCueIndex] = useState(0);
   const [cuesLoading, setCuesLoading] = useState(false);
   const [inspoOpen, setInspoOpen] = useState(false);
-  const [inspoTab, setInspoTab] = useState<"topics" | "custom">("topics");
+  const [inspoTab, setInspoTab] = useState<"seeds" | "custom">("seeds");
   const [customText, setCustomText] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -94,7 +134,21 @@ function RecordContent() {
   const [aiCueLoading, setAiCueLoading] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
-  const [srLang, setSrLang] = useState<string | null>(null);
+
+  // Language pill state.
+  // `spokenLang` is what the recorder will speak on camera — the SR locale and
+  // the cue language (== partner's learning language).
+  // `nativeLang` is the recorder's own native language — the hint language.
+  // Both default to the couple-session values but the user can override per
+  // recording from the EN → KO pill.
+  const [spokenLang, setSpokenLang] = useState<string | null>(null);
+  const [nativeLang, setNativeLang] = useState<string | null>(null);
+  const [langSheetOpen, setLangSheetOpen] = useState(false);
+  // When set, this is a tap-a-seed override that displays as the cue. We keep
+  // it separate from `cues` so the user can clear it without re-fetching.
+  const [seedCue, setSeedCue] = useState<string | null>(null);
+  // Fade-swap animation token — bumped on AI cue re-roll.
+  const [cueFadeKey, setCueFadeKey] = useState(0);
 
   useEffect(() => {
     requestCamera();
@@ -103,7 +157,14 @@ function RecordContent() {
 
   const isFreeform = topic === "freeform";
 
-  // Fetch an AI starter cue once we know the languages — session-only.
+  // The language the recorder will speak on camera. Defaults to their `speaks`
+  // (the language the partner is learning from them).
+  const effectiveSpoken = spokenLang ?? partner?.learning ?? me?.speaks ?? "en";
+  // The language used for the smaller italic hint line.
+  const effectiveNative = nativeLang ?? me?.speaks ?? "en";
+
+  // Fetch an AI starter cue using the CURRENT spoken/native pair. Re-rolls on
+  // demand (↻) and auto-fires when the user changes either language.
   const fetchAiCue = useCallback(async () => {
     if (!me) return;
     setAiCueLoading(true);
@@ -112,25 +173,28 @@ function RecordContent() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          partnerLearning: me.speaks,
-          speakerNative: me.speaks,
+          partnerLearning: effectiveSpoken,
+          speakerNative: effectiveNative,
         }),
       });
       const data = (await res.json()) as Partial<CueSuggestion>;
-      if (data?.cue && data?.hint) setAiCue({ cue: data.cue, hint: data.hint });
+      if (data?.cue) {
+        setAiCue({ cue: data.cue, hint: data.hint ?? "" });
+        setCueFadeKey((k) => k + 1);
+      }
     } catch {
       // ignore — placeholder stays
     } finally {
       setAiCueLoading(false);
     }
-  }, [me]);
+  }, [me, effectiveSpoken, effectiveNative]);
 
+  // Auto-fetch on mount and when languages change.
   useEffect(() => {
     if (!me) return;
-    if (aiCue || aiCueLoading) return;
     fetchAiCue();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me]);
+  }, [me, effectiveSpoken, effectiveNative]);
 
   useEffect(() => {
     setCueIndex(0);
@@ -150,7 +214,7 @@ function RecordContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             topic,
-            targetLanguage: me.speaks,
+            targetLanguage: effectiveSpoken,
             partnerName: partner?.name ?? "my love",
             recorderName: me.name,
             mode: "cues",
@@ -169,14 +233,14 @@ function RecordContent() {
     return () => {
       cancelled = true;
     };
-  }, [topic, isFreeform, me, partner?.name]);
+  }, [topic, isFreeform, me, partner?.name, effectiveSpoken]);
 
   useEffect(() => {
     if (!cues.length || !me) {
       setCueTranslations([]);
       return;
     }
-    if (me.speaks === me.learning) {
+    if (effectiveSpoken === effectiveNative) {
       setCueTranslations(cues);
       return;
     }
@@ -188,8 +252,8 @@ function RecordContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phrases: cues,
-            fromLang: me.speaks,
-            toLang: me.learning,
+            fromLang: effectiveSpoken,
+            toLang: effectiveNative,
           }),
         });
         const data = await res.json();
@@ -206,34 +270,23 @@ function RecordContent() {
     return () => {
       cancelled = true;
     };
-  }, [cues, me]);
+  }, [cues, me, effectiveSpoken, effectiveNative]);
 
-  const fetchFreeformInspiration = async () => {
-    if (!me) return;
-    setCuesLoading(true);
-    setCuesError(null);
-    try {
-      const res = await fetch("/api/generate-script", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          topic: "freeform",
-          targetLanguage: me.speaks,
-          partnerName: partner?.name ?? "my love",
-          recorderName: me.name,
-          mode: "cues",
-        }),
-      });
-      const data = await res.json();
-      const lines: string[] = Array.isArray(data.lines) ? data.lines : [];
-      setCues(lines.slice(0, 3));
-      setCueIndex(0);
-      setInspoOpen(false);
-    } catch {
-      setCuesError("Couldn't load ideas.");
-    } finally {
-      setCuesLoading(false);
-    }
+  const handleSurpriseMe = async () => {
+    setSeedCue(null);
+    setTopic("freeform");
+    setCues([]);
+    await fetchAiCue();
+    setInspoOpen(false);
+  };
+
+  const pickSeed = (seed: string) => {
+    setSeedCue(seed);
+    setTopic("freeform");
+    setCues([]);
+    setCueIndex(0);
+    setCueFadeKey((k) => k + 1);
+    setInspoOpen(false);
   };
 
   const applyCustomCues = () => {
@@ -245,54 +298,61 @@ function RecordContent() {
       setInspoOpen(false);
       return;
     }
+    setSeedCue(null);
     setCues(lines);
     setCueIndex(0);
-    setInspoOpen(false);
-  };
-
-  const pickTopicFromSheet = (id: TopicId) => {
-    setTopic(id);
+    setCueFadeKey((k) => k + 1);
     setInspoOpen(false);
   };
 
   const recording = status === "recording";
-
-  const effectiveLang = srLang ?? me?.speaks ?? "en";
 
   const recordBtn = useRecordButton({
     isRecording: recording,
     canStart:
       status === "ready" &&
       Boolean(me) &&
-      segments.length < maxSegments &&
+      !pendingSegment &&
+      segments.length < targetSegments &&
       totalSeconds < maxTotalSeconds,
-    onStart: () => me && startSegment(effectiveLang),
+    onStart: () => me && startSegment(effectiveSpoken),
     onStop: () => endSegment(),
   });
 
-  const segmentProgressBars = useMemo(() => {
-    // Each segment gets a "weight" equal to its duration over the total cap.
-    // Recording in-progress shows as a partial fill on the next slot.
-    const totalCapMs = maxTotalSeconds * 1000;
-    const bars: { fill: number; isLive?: boolean; id?: string }[] = [];
-    for (const s of segments) {
-      const fill = Math.min(1, s.durationMs / Math.max(1, totalCapMs / Math.max(1, segments.length + 1)));
-      // We render the segment-recorded "fill" as 100% — the bar widths come
-      // from CSS flex; visually they're equal-width pills, fully filled.
-      bars.push({ fill: 1, id: s.id });
-      void fill;
+  // When we hit the target segment count, auto-open the story-review modal.
+  useEffect(() => {
+    if (segments.length >= targetSegments && !reviewOpen) {
+      setReviewIdx(0);
+      setReviewOpen(true);
     }
-    // Live in-progress bar.
-    if (recording) {
-      const remainingCap = Math.max(0, totalCapMs - segments.reduce((acc, s) => acc + s.durationMs, 0));
-      const segMs = seconds * 1000;
-      const fill = Math.min(1, segMs / Math.max(1, remainingCap));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [segments.length, targetSegments]);
+
+  const segmentProgressBars = useMemo(() => {
+    // One slot per `targetSegments`. Committed slots are fully filled; the
+    // current recording fills the next free slot up to its own seg cap; a
+    // pending (uncommitted) clip shows as a muted/dim full slot.
+    const bars: { fill: number; isLive?: boolean; isPending?: boolean }[] = [];
+    for (let i = 0; i < segments.length; i++) bars.push({ fill: 1 });
+    if (pendingSegment) {
+      bars.push({ fill: 1, isPending: true });
+    } else if (recording) {
+      // Estimate by per-segment time budget so the bar feels alive without
+      // being tied to the 45s global cap.
+      const perSegMs = (maxTotalSeconds * 1000) / Math.max(1, targetSegments);
+      const fill = Math.min(1, (seconds * 1000) / perSegMs);
       bars.push({ fill, isLive: true });
     }
-    // Pad to maxSegments empty placeholders so the user sees the cap.
-    while (bars.length < maxSegments) bars.push({ fill: 0 });
+    while (bars.length < targetSegments) bars.push({ fill: 0 });
     return bars;
-  }, [segments, recording, seconds, maxSegments, maxTotalSeconds]);
+  }, [
+    segments,
+    pendingSegment,
+    recording,
+    seconds,
+    targetSegments,
+    maxTotalSeconds,
+  ]);
 
   const onSend = async () => {
     if (!state || !me) return;
@@ -324,8 +384,10 @@ function RecordContent() {
           transcript: payload.transcript,
           durationMs: payload.durationMs,
           notes,
-          phraseLang: me.speaks,
-          glossLang: partner?.speaks ?? me.learning,
+          // Persist what was actually spoken / which language the recorder
+          // reads natively so /practice picks the right translation pair.
+          phraseLang: effectiveSpoken,
+          glossLang: partner?.speaks ?? effectiveNative,
           cueSuggestion: aiCue?.cue,
           createdBy: me.name,
           createdByRole: me.role,
@@ -367,15 +429,31 @@ function RecordContent() {
   const rawTopicHint = cueTranslations[cueIndex];
   const topicHint = rawTopicHint ? clampTwoLines(rawTopicHint) : "";
 
-  // Choose the cue that's actually shown. Topic-driven cues (when set) win;
-  // otherwise we use the AI starter suggestion.
-  const showingTopicCue = !isFreeform || cues.length > 0;
-  const displayCue = showingTopicCue ? topicCue : aiCue?.cue ?? "";
-  const displayHint = showingTopicCue ? topicHint : aiCue?.hint ?? "";
+  // Cue source priority: tapped seed (override) > topic cues > AI suggestion.
+  // The reroll affordance is ONLY shown on the AI source — seeds & custom
+  // user lines aren't re-rollable.
+  const cueSource: "seed" | "topic" | "ai" = seedCue
+    ? "seed"
+    : !isFreeform || cues.length > 0
+      ? "topic"
+      : "ai";
+  const displayCue =
+    cueSource === "seed"
+      ? clampTwoLines(seedCue ?? "")
+      : cueSource === "topic"
+        ? topicCue
+        : aiCue?.cue ?? "";
+  const displayHint =
+    cueSource === "seed"
+      ? ""
+      : cueSource === "topic"
+        ? topicHint
+        : aiCue?.hint ?? "";
   const isPlaceholder = !displayCue && !aiCueLoading;
+  const showReroll = cueSource === "ai" && !aiCueLoading;
 
   const isLocked = recordBtn.mode === "locked";
-  const segmentCap = segments.length >= maxSegments;
+  const segmentCap = segments.length >= targetSegments;
   const timeLeft = Math.max(0, maxTotalSeconds - totalSeconds);
 
   return (
@@ -405,11 +483,16 @@ function RecordContent() {
         <span aria-hidden className="cam-top-spacer" />
       </div>
 
-      {/* Story-progress bar across the top — one slim pill per segment slot */}
+      {/* Story-progress bar across the top — one slim pill per target slot */}
       {!denied && (
         <div className="cam-story-progress">
           {segmentProgressBars.map((bar, i) => (
-            <div key={i} className={`story-bar ${bar.isLive ? "live" : ""}`}>
+            <div
+              key={i}
+              className={`story-bar ${bar.isLive ? "live" : ""} ${
+                bar.isPending ? "pending" : ""
+              }`}
+            >
               <div
                 className="story-bar-fill"
                 style={{ width: `${Math.round(bar.fill * 100)}%` }}
@@ -471,24 +554,30 @@ function RecordContent() {
               Say something sweet to {partner?.name ?? "your partner"}
             </div>
           ) : displayCue ? (
-            <>
-              <div className="cam-cue-bare-main">{displayCue}</div>
+            <div className="cam-cue-bare-stack" key={cueFadeKey}>
+              <div className="cam-cue-main-row">
+                <div className="cam-cue-bare-main">{displayCue}</div>
+                {showReroll && (
+                  <button
+                    type="button"
+                    className="cam-cue-reroll-inline"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fetchAiCue();
+                    }}
+                    aria-label="New phrase"
+                    title="New phrase"
+                  >
+                    ↻
+                  </button>
+                )}
+              </div>
               {displayHint && displayHint !== displayCue && (
                 <div className="cam-cue-bare-hint">{displayHint}</div>
               )}
-            </>
+            </div>
           ) : null}
-          {!showingTopicCue && !aiCueLoading && (
-            <button
-              type="button"
-              className="cam-cue-reroll"
-              onClick={() => fetchAiCue()}
-              aria-label="New phrase"
-              title="New phrase"
-            >
-              ↻
-            </button>
-          )}
           {cuesError && <div className="cam-cue-error">{cuesError}</div>}
         </div>
       )}
@@ -521,38 +610,37 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Top-right Inspo button + SR language selector */}
+      {/* Top-right cluster: lang pill + dice (ideas) button */}
       {!denied && !reviewOpen && !recording && (
         <div className="cam-top-actions">
-          <select
-            className="cam-lang-select"
-            value={effectiveLang}
-            onChange={(e) => setSrLang(e.target.value)}
-            aria-label="Speech recognition language"
-          >
-            <option value="en">EN</option>
-            <option value="es">ES</option>
-            <option value="fr">FR</option>
-            <option value="ja">JA</option>
-            <option value="ko">KO</option>
-            <option value="zh">ZH</option>
-            <option value="pt">PT</option>
-            <option value="de">DE</option>
-            <option value="it">IT</option>
-            <option value="ru">RU</option>
-            <option value="hi">HI</option>
-            <option value="ar">AR</option>
-          </select>
           <button
             type="button"
-            className="cam-inspo-btn"
+            className="cam-lang-pill"
+            onClick={() => setLangSheetOpen(true)}
+            aria-label="Change language"
+            title={`${langName(effectiveNative)} → ${langName(effectiveSpoken)}`}
+          >
+            <span className="cam-lang-code">
+              {effectiveNative.slice(0, 2).toUpperCase()}
+            </span>
+            <span aria-hidden className="cam-lang-arrow">
+              →
+            </span>
+            <span className="cam-lang-code">
+              {effectiveSpoken.slice(0, 2).toUpperCase()}
+            </span>
+          </button>
+          <button
+            type="button"
+            className="cam-dice-btn"
             onClick={() => {
-              setInspoTab("topics");
+              setInspoTab("seeds");
               setInspoOpen(true);
             }}
-            aria-label="Inspiration"
+            aria-label="Ideas"
+            title="Ideas"
           >
-            ✨ Inspo
+            <span aria-hidden>🎲</span>
           </button>
         </div>
       )}
@@ -567,10 +655,36 @@ function RecordContent() {
         <div className="cam-bottom-min">
           {recording && (
             <div className="cam-time-pill">
-              {timeLeft}s · seg {segments.length + 1}/{maxSegments}
+              {timeLeft}s · seg {segments.length + 1}/{targetSegments}
             </div>
           )}
-          {!recording && segments.length > 0 && (
+
+          {/* Post-segment confirm row: ✕ Redo / ✓ Keep */}
+          {!recording && pendingSegment && (
+            <div className="cam-confirm-row" role="group" aria-label="Confirm clip">
+              <button
+                type="button"
+                className="cam-confirm-btn cam-confirm-discard"
+                onClick={discardPendingSegment}
+                aria-label="Redo this clip"
+                title="Redo"
+              >
+                <span aria-hidden>✕</span>
+              </button>
+              <div className="cam-confirm-label">Keep this one?</div>
+              <button
+                type="button"
+                className="cam-confirm-btn cam-confirm-keep"
+                onClick={confirmPendingSegment}
+                aria-label="Keep this clip"
+                title="Keep"
+              >
+                <span aria-hidden>✓</span>
+              </button>
+            </div>
+          )}
+
+          {!recording && !pendingSegment && segments.length > 0 && (
             <div className="cam-segment-actions">
               <button
                 type="button"
@@ -591,7 +705,7 @@ function RecordContent() {
                   setReviewOpen(true);
                 }}
               >
-                Review · {segments.length}
+                Review · {segments.length}/{targetSegments}
               </button>
             </div>
           )}
@@ -616,7 +730,7 @@ function RecordContent() {
               </svg>
               <span className="cam-locked-square" aria-hidden />
             </button>
-          ) : (
+          ) : pendingSegment ? null : (
             <button
               type="button"
               className={`cam-record-btn ${recording ? "recording" : ""} ${
@@ -664,31 +778,43 @@ function RecordContent() {
               </div>
             )}
 
-          {segmentCap && !recording && (
+          {segmentCap && !recording && !pendingSegment && (
             <div className="cam-sr-warn">
-              Max {maxSegments} segments — tap Review to send.
+              {targetSegments} segment{targetSegments === 1 ? "" : "s"} done — tap Review to send.
             </div>
           )}
         </div>
       )}
 
-      {/* Inspo bottom sheet */}
+      {/* Ideas (dice) sheet — exploration prompts + custom write-your-own */}
       {inspoOpen && (
         <div
           className="cam-sheet"
           role="dialog"
+          aria-label="Ideas"
           onClick={(e) => {
             if (e.target === e.currentTarget) setInspoOpen(false);
           }}
         >
-          <div className="cam-sheet-card">
+          <div className="cam-sheet-card cam-sheet-ideas">
+            <div className="cam-sheet-header">
+              <h3 className="cam-sheet-title">Ideas</h3>
+              <button
+                type="button"
+                className="cam-sheet-close"
+                onClick={() => setInspoOpen(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
             <div className="cam-sheet-tabs">
               <button
                 type="button"
-                className={`sheet-tab ${inspoTab === "topics" ? "active" : ""}`}
-                onClick={() => setInspoTab("topics")}
+                className={`sheet-tab ${inspoTab === "seeds" ? "active" : ""}`}
+                onClick={() => setInspoTab("seeds")}
               >
-                Topics
+                Prompts
               </button>
               <button
                 type="button"
@@ -699,43 +825,38 @@ function RecordContent() {
               </button>
             </div>
 
-            {inspoTab === "topics" && (
-              <div className="sheet-topics">
-                {TOPICS.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`sheet-topic ${topic === t.id ? "active" : ""}`}
-                    onClick={() => pickTopicFromSheet(t.id as TopicId)}
-                  >
-                    <span className="emoji" aria-hidden>
-                      {t.emoji}
-                    </span>
-                    <span className="label">{t.label}</span>
-                  </button>
-                ))}
-                {isFreeform && (
-                  <button
-                    type="button"
-                    className="sheet-inspire"
-                    onClick={fetchFreeformInspiration}
-                  >
-                    ✨ Pull a few starter ideas
-                  </button>
-                )}
+            {inspoTab === "seeds" && (
+              <div className="sheet-seeds">
+                <button
+                  type="button"
+                  className="seed-surprise"
+                  onClick={handleSurpriseMe}
+                >
+                  Surprise me
+                  <span aria-hidden className="seed-surprise-arrow">↻</span>
+                </button>
+                <ul className="seed-list">
+                  {INSPO_SEEDS.map((seed, i) => (
+                    <li key={i}>
+                      <button
+                        type="button"
+                        className="seed-item"
+                        onClick={() => pickSeed(seed)}
+                      >
+                        {seed}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
 
             {inspoTab === "custom" && (
               <div className="sheet-custom">
-                <p>
-                  One line per cue — they&apos;ll show up on screen while you
-                  record.
-                </p>
                 <textarea
                   className="freeform-textarea"
                   rows={6}
-                  placeholder={`I miss your face right now\nThe coffee was awful today\nTell me something good`}
+                  placeholder={`One line per cue\n\nI miss your face right now\nThe coffee was awful today\nTell me something good`}
                   value={customText}
                   onChange={(e) => setCustomText(e.target.value)}
                 />
@@ -761,6 +882,86 @@ function RecordContent() {
         </div>
       )}
 
+      {/* Language sheet — speaker native + spoken-on-camera */}
+      {langSheetOpen && (
+        <div
+          className="cam-sheet"
+          role="dialog"
+          aria-label="Language"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLangSheetOpen(false);
+          }}
+        >
+          <div className="cam-sheet-card cam-sheet-langs">
+            <div className="cam-sheet-header">
+              <h3 className="cam-sheet-title">Language</h3>
+              <button
+                type="button"
+                className="cam-sheet-close"
+                onClick={() => setLangSheetOpen(false)}
+                aria-label="Close"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="lang-section">
+              <div className="lang-section-label">You speak</div>
+              <div className="lang-chips">
+                {SUPPORTED_LANG_CODES.map((code) => (
+                  <button
+                    key={`n-${code}`}
+                    type="button"
+                    className={`lang-chip ${effectiveNative === code ? "active" : ""}`}
+                    onClick={() => setNativeLang(code)}
+                  >
+                    {code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="lang-section">
+              <div className="lang-section-label">Recording in</div>
+              <div className="lang-chips">
+                {SUPPORTED_LANG_CODES.map((code) => (
+                  <button
+                    key={`s-${code}`}
+                    type="button"
+                    className={`lang-chip ${effectiveSpoken === code ? "active" : ""}`}
+                    onClick={() => setSpokenLang(code)}
+                  >
+                    {code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="lang-help">
+              The cue appears in <em>{langName(effectiveSpoken)}</em>; the small
+              italic hint underneath is in <em>{langName(effectiveNative)}</em>
+              {effectiveSpoken === effectiveNative
+                ? " (same language — hint is hidden)"
+                : ""}
+              .
+            </p>
+            <div className="cam-sheet-actions">
+              <button
+                type="button"
+                className="cam-secondary"
+                onClick={() => setLangSheetOpen(false)}
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                className="onboarding-btn"
+                onClick={() => setLangSheetOpen(false)}
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Story-format review modal */}
       {reviewOpen && segments.length > 0 && (
         <SegmentReview
@@ -781,7 +982,7 @@ function RecordContent() {
           partnerName={partner?.name ?? "your partner"}
           notes={notes}
           setNotes={setNotes}
-          languageName={langName(me.speaks)}
+          languageName={langName(effectiveSpoken)}
         />
       )}
     </div>

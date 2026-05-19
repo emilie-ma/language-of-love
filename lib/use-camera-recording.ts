@@ -47,7 +47,8 @@ export interface RecordedPayload {
 }
 
 const MAX_TOTAL_SECONDS = 45;
-const MAX_SEGMENTS = 5;
+/** Hard ceiling — the per-session target is randomized in [3, 4]. */
+const MAX_SEGMENTS = 4;
 const MAX_SR_RESTARTS = 5;
 
 const SR_LOCALES: Record<string, string> = {
@@ -123,6 +124,12 @@ export interface UseCameraRecording {
   /** Seconds across all segments so far. */
   totalSeconds: number;
   segments: RecordingSegment[];
+  /**
+   * The just-recorded segment waiting on the user's ✓ / ✕ confirmation.
+   * Until confirmed it is NOT in `segments` and is NOT counted toward the
+   * cumulative transcript offset — so a discard cleanly rewinds.
+   */
+  pendingSegment: RecordingSegment | null;
   /** Once finalize() is called, the bundled payload. */
   recorded: RecordedPayload | null;
   recognitionSupported: boolean;
@@ -130,16 +137,22 @@ export interface UseCameraRecording {
   error: string | null;
   /** Non-fatal toasts (SR errors, segment-cap, etc). */
   toast: string | null;
-  /** Maximum allowed segments. */
+  /** Hard ceiling on segments — used for capping; UI should display `targetSegments`. */
   maxSegments: number;
+  /** Randomized target segment count for this session — 3 or 4. */
+  targetSegments: number;
   /** Max total seconds across all segments. */
   maxTotalSeconds: number;
   requestCamera(): Promise<void>;
   /** Start recording a NEW segment. */
   startSegment(language: string): void;
-  /** End the current segment; pushes onto `segments`. */
+  /** End the current segment; the clip moves to `pendingSegment` (NOT pushed). */
   endSegment(): void;
-  /** Drop the most recent segment. */
+  /** Commit `pendingSegment` to the segments list. */
+  confirmPendingSegment(): void;
+  /** Throw away `pendingSegment` and rewind totals. */
+  discardPendingSegment(): void;
+  /** Drop a committed segment. */
   removeSegment(id: string): void;
   /** Drop ALL segments and return to live preview. */
   resetSegments(): Promise<void>;
@@ -169,6 +182,13 @@ export function useCameraRecording(): UseCameraRecording {
   const [seconds, setSeconds] = useState(0);
   const [totalSeconds, setTotalSeconds] = useState(0);
   const [segments, setSegments] = useState<RecordingSegment[]>([]);
+  const [pendingSegment, setPendingSegment] = useState<RecordingSegment | null>(
+    null,
+  );
+  // Random target per session — caller can read but not change.
+  const [targetSegments] = useState<number>(() =>
+    Math.random() < 0.5 ? 3 : 4,
+  );
   const [recorded, setRecorded] = useState<RecordedPayload | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<TranscriptSegment[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -425,12 +445,16 @@ export function useCameraRecording(): UseCameraRecording {
   const startSegment = useCallback(
     (language: string) => {
       if (!mediaRef.current) return;
-      if (segments.length >= MAX_SEGMENTS) {
-        flashToast(`Max ${MAX_SEGMENTS} segments — tap Done to send.`, 2500);
+      if (pendingSegment) {
+        flashToast("Confirm the last clip first (✓ or ✕)", 1800);
+        return;
+      }
+      if (segments.length >= targetSegments) {
+        flashToast(`Done · ${targetSegments} segments — tap Review.`, 2200);
         return;
       }
       if (totalSeconds >= MAX_TOTAL_SECONDS) {
-        flashToast("You've hit the 45s cap — tap Done to send.", 2500);
+        flashToast("You've hit the 45s cap — tap Review to send.", 2500);
         return;
       }
 
@@ -463,7 +487,9 @@ export function useCameraRecording(): UseCameraRecording {
           Math.round(performance.now() - recordStartRef.current),
         );
         // Re-base this segment's transcript timestamps onto the global
-        // timeline so the practice page can scrub a concatenated video later.
+        // timeline. We use the CURRENT cumulativeMs (i.e. excluding this
+        // segment). It's only added to cumulativeMs once the user confirms;
+        // a discard leaves cumulativeMs untouched so the next take aligns.
         const globalOffset = cumulativeMsRef.current;
         const transcriptForSeg: TranscriptSegment[] = segmentTranscriptRef.current.map(
           (s) => ({
@@ -484,14 +510,9 @@ export function useCameraRecording(): UseCameraRecording {
           transcript: transcriptForSeg,
           thumbnailDataUrl: thumbnail,
         };
-        cumulativeMsRef.current += segDurationMs;
-        setSegments((prev) => [...prev, segment]);
-        const heard = segmentTranscriptRef.current.length;
-        if (heard > 0) {
-          flashToast(`✓ Added — heard ${heard} phrase${heard === 1 ? "" : "s"}`, 1800);
-        } else {
-          flashToast("✓ Added", 1500);
-        }
+        // Stash as pending — wait for the user's ✓ before committing. The
+        // committed-toast is moved to confirmPendingSegment.
+        setPendingSegment(segment);
         setStatus("ready");
       };
       recordStartRef.current = performance.now();
@@ -502,6 +523,8 @@ export function useCameraRecording(): UseCameraRecording {
     [
       segments.length,
       totalSeconds,
+      pendingSegment,
+      targetSegments,
       captureThumbnail,
       flashToast,
       flushPendingInterim,
@@ -509,6 +532,39 @@ export function useCameraRecording(): UseCameraRecording {
       stopRecognition,
     ],
   );
+
+  const confirmPendingSegment = useCallback(() => {
+    setPendingSegment((p) => {
+      if (!p) return null;
+      cumulativeMsRef.current += p.durationMs;
+      setSegments((prev) => [...prev, p]);
+      const heard = p.transcript.length;
+      flashToast(
+        heard > 0
+          ? `Saved · ${heard} phrase${heard === 1 ? "" : "s"}`
+          : "Saved",
+        1300,
+      );
+      return null;
+    });
+  }, [flashToast]);
+
+  const discardPendingSegment = useCallback(() => {
+    setPendingSegment((p) => {
+      if (!p) return null;
+      try {
+        URL.revokeObjectURL(p.url);
+      } catch {
+        // ignore
+      }
+      // Rewind the running total — the tick clock incremented during the
+      // recording, but the clip is being thrown away.
+      const secs = Math.round(p.durationMs / 1000);
+      setTotalSeconds((t) => Math.max(0, t - secs));
+      setSeconds(0);
+      return null;
+    });
+  }, []);
 
   const removeSegment = useCallback((id: string) => {
     setSegments((prev) => {
@@ -539,6 +595,16 @@ export function useCameraRecording(): UseCameraRecording {
         }
       }
       return [];
+    });
+    setPendingSegment((p) => {
+      if (p) {
+        try {
+          URL.revokeObjectURL(p.url);
+        } catch {
+          // ignore
+        }
+      }
+      return null;
     });
     cumulativeMsRef.current = 0;
     setTotalSeconds(0);
@@ -588,16 +654,20 @@ export function useCameraRecording(): UseCameraRecording {
     seconds,
     totalSeconds,
     segments,
+    pendingSegment,
     recorded,
     recognitionSupported,
     liveTranscript,
     error,
     toast,
     maxSegments: MAX_SEGMENTS,
+    targetSegments,
     maxTotalSeconds: MAX_TOTAL_SECONDS,
     requestCamera,
     startSegment,
     endSegment,
+    confirmPendingSegment,
+    discardPendingSegment,
     removeSegment,
     resetSegments,
     finalize,
