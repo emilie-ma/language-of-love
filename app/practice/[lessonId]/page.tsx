@@ -27,11 +27,13 @@ import {
 import { useCouple } from "@/lib/hooks";
 import type {
   Lesson,
+  LessonSegment,
   PhraseEntry,
   TranscriptSegment,
 } from "@/lib/types";
 
 type DrillType = "listen" | "blank" | "repeat" | "build" | "transcribe";
+type Tab = "listen" | "practice";
 
 interface Drill {
   type: DrillType;
@@ -41,7 +43,6 @@ interface Drill {
   options?: string[];
   blanked?: string;
   answer?: string;
-  /** Shuffled words for "build" drill. */
   chips?: string[];
 }
 
@@ -89,9 +90,8 @@ function entriesFor(lesson: Lesson): PhraseEntry[] {
   });
 }
 
-function buildDrills(lesson: Lesson): Drill[] {
+function buildDrills(lesson: Lesson, hasAudio: boolean): Drill[] {
   const entries = entriesFor(lesson);
-  const hasAudio = Boolean(lesson.videoDataUrl);
   const pool = entries.map((e) => e.text);
   const drills: Drill[] = [];
 
@@ -131,6 +131,51 @@ function buildDrills(lesson: Lesson): Drill[] {
   return drills.slice(0, Math.min(8, drills.length));
 }
 
+/**
+ * Synthesize a segments array for legacy lessons that only have `videoDataUrl`.
+ * Returns `null` when the lesson genuinely has no video material at all.
+ */
+function lessonSegments(lesson: Lesson): LessonSegment[] | null {
+  if (lesson.segments?.length) return lesson.segments;
+  if (lesson.videoDataUrl) {
+    return [
+      {
+        id: "legacy",
+        videoBase64: lesson.videoDataUrl,
+        durationMs: lesson.durationMs ?? 0,
+        transcript: lesson.transcript,
+      },
+    ];
+  }
+  return null;
+}
+
+/**
+ * Compute cumulative segment offsets (in ms) so we can map a global time
+ * (from phrase.startMs) into a specific segment + local offset.
+ */
+function segmentOffsets(segments: LessonSegment[]): number[] {
+  const out: number[] = [0];
+  for (let i = 0; i < segments.length - 1; i++) {
+    out.push((out[i] ?? 0) + (segments[i].durationMs ?? 0));
+  }
+  return out;
+}
+
+/** Find which segment a global ms time falls into, returning local offset within it. */
+function findSegmentForGlobalMs(
+  segments: LessonSegment[],
+  offsets: number[],
+  globalMs: number,
+): { idx: number; localMs: number } {
+  for (let i = segments.length - 1; i >= 0; i--) {
+    if (globalMs >= offsets[i]) {
+      return { idx: i, localMs: Math.max(0, globalMs - offsets[i]) };
+    }
+  }
+  return { idx: 0, localMs: 0 };
+}
+
 interface DragState {
   chipIdx: number;
   origin: "bank" | "answer";
@@ -148,6 +193,9 @@ function PracticeContent() {
   const { state } = useCouple();
 
   const [lesson, setLesson] = useState<Lesson | null>(null);
+  const [tab, setTab] = useState<Tab>("listen");
+  const [autoSwitchedToPractice, setAutoSwitchedToPractice] = useState(false);
+  const [tabInitialized, setTabInitialized] = useState(false);
   const [step, setStep] = useState(0);
   const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string>("");
@@ -157,11 +205,9 @@ function PracticeContent() {
   const [buildOrder, setBuildOrder] = useState<number[]>([]);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [done, setDone] = useState(false);
-  const [scrubbing, setScrubbing] = useState(false);
+  const [voiceOnly, setVoiceOnly] = useState(false);
   const [showSourceInfo, setShowSourceInfo] = useState(false);
 
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-  const stopTimerRef = useRef<number | null>(null);
   const answerRef = useRef<HTMLDivElement | null>(null);
   const bankRef = useRef<HTMLDivElement | null>(null);
   const [translations, setTranslations] = useState<string[] | null>(null);
@@ -177,7 +223,13 @@ function PracticeContent() {
       if (cached) {
         if (cancelled) return;
         setLesson(cached);
-        setStep(getLessonProgress(lessonId));
+        const progress = getLessonProgress(lessonId);
+        setStep(progress);
+        // If they've already started drilling, skip Listen mode.
+        if (!tabInitialized) {
+          setTab(progress > 0 ? "practice" : "listen");
+          setTabInitialized(true);
+        }
       }
       try {
         const r = await fetch(`/api/lessons/${lessonId}`);
@@ -186,7 +238,14 @@ function PracticeContent() {
         if (data.lesson) {
           mergeLessons(state.session.coupleId, [data.lesson]);
           setLesson(data.lesson);
-          if (!cached) setStep(getLessonProgress(lessonId));
+          if (!cached) {
+            const progress = getLessonProgress(lessonId);
+            setStep(progress);
+            if (!tabInitialized) {
+              setTab(progress > 0 ? "practice" : "listen");
+              setTabInitialized(true);
+            }
+          }
         }
       } catch {
         // ignore — cached lesson is fine
@@ -196,7 +255,7 @@ function PracticeContent() {
     return () => {
       cancelled = true;
     };
-  }, [state, lessonId]);
+  }, [state, lessonId, tabInitialized]);
 
   useEffect(() => {
     if (lesson?.phraseSource === "cues") {
@@ -209,14 +268,24 @@ function PracticeContent() {
     }
   }, [lesson?.phraseSource, lessonId]);
 
-  const drills = useMemo(
-    () => (lesson ? buildDrills(lesson) : []),
+  const segments = useMemo(
+    () => (lesson ? lessonSegments(lesson) : null),
     [lesson],
+  );
+  const offsets = useMemo(
+    () => (segments ? segmentOffsets(segments) : []),
+    [segments],
+  );
+
+  const hasAudio = Boolean(segments && segments.length > 0);
+
+  const drills = useMemo(
+    () => (lesson ? buildDrills(lesson, hasAudio) : []),
+    [lesson, hasAudio],
   );
 
   const current = drills[step];
 
-  // Reset drill-local state when step changes — sync effect, not derived.
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     setFeedback(null);
@@ -227,41 +296,6 @@ function PracticeContent() {
     setBuildOrder([]);
   }, [step]);
   /* eslint-enable react-hooks/set-state-in-effect */
-
-  const playSegment = useCallback((segment?: TranscriptSegment) => {
-    if (!segment || !videoRef.current) return;
-    const v = videoRef.current;
-    const startSec = segment.startMs / 1000;
-    const endSec = segment.endMs / 1000;
-    try {
-      v.currentTime = Math.max(0, startSec - 0.05);
-    } catch {
-      // ignore
-    }
-    v.play().catch(() => undefined);
-    setScrubbing(true);
-    if (stopTimerRef.current != null) {
-      window.clearTimeout(stopTimerRef.current);
-    }
-    const remaining = Math.max(200, (endSec - startSec) * 1000 + 200);
-    stopTimerRef.current = window.setTimeout(() => {
-      v.pause();
-      try {
-        v.currentTime = startSec;
-      } catch {
-        // ignore
-      }
-      setScrubbing(false);
-    }, remaining);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      if (stopTimerRef.current != null) {
-        window.clearTimeout(stopTimerRef.current);
-      }
-    };
-  }, []);
 
   const advance = useCallback(() => {
     if (step + 1 >= drills.length) {
@@ -275,7 +309,6 @@ function PracticeContent() {
     }
   }, [drills.length, step, lessonId]);
 
-  // Lazy translation fetch — both for done-screen rendering and to cache on the lesson.
   useEffect(() => {
     if (!done || !lesson || translations || translating) return;
     let cancelled = false;
@@ -304,7 +337,6 @@ function PracticeContent() {
           : [];
         setTranslations(arr);
         if (arr.length === phrases.length) {
-          // Persist translations on the lesson so subsequent opens are instant.
           fetch(`/api/lessons/${lesson.id}`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -330,6 +362,14 @@ function PracticeContent() {
     };
   }, [done, lesson, translations, translating, state]);
 
+  // Auto-switch to Practice once the Listen autoplay finishes the first time.
+  const onListenFinished = useCallback(() => {
+    if (!autoSwitchedToPractice && tab === "listen") {
+      setTab("practice");
+      setAutoSwitchedToPractice(true);
+    }
+  }, [autoSwitchedToPractice, tab]);
+
   if (!lesson) {
     return (
       <AppShell hideNav>
@@ -340,8 +380,40 @@ function PracticeContent() {
     );
   }
 
+  const phrasesForDone = lesson.phrases.length ? lesson.phrases : lesson.script;
+  const hasContent = drills.length > 0 || phrasesForDone.length > 0 || hasAudio;
+
+  if (!hasContent) {
+    return (
+      <AppShell>
+        <div className="page page-pad practice-header">
+          <h1>
+            Nothing to <em>practice</em> yet
+          </h1>
+          <p>
+            This lesson doesn&apos;t have any phrases or audio yet. Try
+            recording a new one to get the drills going.
+          </p>
+          <Link
+            href="/record"
+            className="cta-primary"
+            style={{ display: "block", marginTop: 20 }}
+          >
+            Send a reply lesson 💌
+          </Link>
+          <Link
+            href="/lessons"
+            className="cta-secondary"
+            style={{ display: "block", marginTop: 10 }}
+          >
+            Back to lessons
+          </Link>
+        </div>
+      </AppShell>
+    );
+  }
+
   if (done) {
-    const phrases = lesson.phrases.length ? lesson.phrases : lesson.script;
     return (
       <AppShell>
         <div className="page page-pad practice-header">
@@ -355,7 +427,7 @@ function PracticeContent() {
 
           <div className="gloss-list">
             <div className="section-label">All phrases</div>
-            {phrases.map((p, i) => (
+            {phrasesForDone.map((p, i) => (
               <div key={i} className="gloss-row">
                 <div className="gloss-phrase">{p}</div>
                 <div className="gloss-translation">
@@ -386,23 +458,348 @@ function PracticeContent() {
     );
   }
 
-  if (!current) {
+  return (
+    <div className="practice-shell">
+      <div className="prac-topbar">
+        <button
+          type="button"
+          className="prac-icon-btn"
+          onClick={() => router.back()}
+          aria-label="Back"
+        >
+          ‹
+        </button>
+        <div className="prac-tabs">
+          <button
+            type="button"
+            className={`prac-tab ${tab === "listen" ? "active" : ""}`}
+            onClick={() => setTab("listen")}
+          >
+            Listen
+          </button>
+          <button
+            type="button"
+            className={`prac-tab ${tab === "practice" ? "active" : ""}`}
+            onClick={() => setTab("practice")}
+          >
+            Practice
+          </button>
+        </div>
+        <span aria-hidden className="prac-icon-btn ghost" />
+      </div>
+
+      <div className="prac-lesson-head">
+        <div className="prac-lesson-avatar" aria-hidden>
+          {lesson.createdBy?.[0]?.toUpperCase() ?? "·"}
+        </div>
+        <div className="prac-lesson-meta">
+          <div className="prac-lesson-name">{lesson.createdBy}</div>
+          <div className="prac-lesson-topic">
+            {lesson.kind === "starter" ? "💌 Welcome" : lesson.topicLabel}
+          </div>
+        </div>
+      </div>
+
+      {showSourceInfo && (
+        <div className="prac-info-chip" onClick={() => setShowSourceInfo(false)}>
+          Phrases came from your cues — your browser didn&apos;t transcribe
+          audio. Tap to dismiss.
+        </div>
+      )}
+
+      {tab === "listen" ? (
+        <ListenView
+          segments={segments}
+          createdBy={lesson.createdBy}
+          voiceOnly={voiceOnly}
+          onToggleVoice={() => setVoiceOnly((v) => !v)}
+          onFinished={onListenFinished}
+          onJumpToPractice={() => setTab("practice")}
+        />
+      ) : (
+        <PracticeView
+          lesson={lesson}
+          segments={segments}
+          offsets={offsets}
+          drill={current}
+          drills={drills}
+          step={step}
+          feedback={feedback}
+          feedbackMsg={feedbackMsg}
+          blankInput={blankInput}
+          setBlankInput={setBlankInput}
+          transcribeInput={transcribeInput}
+          setTranscribeInput={setTranscribeInput}
+          listenChoice={listenChoice}
+          setListenChoice={setListenChoice}
+          buildOrder={buildOrder}
+          setBuildOrder={setBuildOrder}
+          drag={drag}
+          setDrag={setDrag}
+          answerRef={answerRef}
+          bankRef={bankRef}
+          voiceOnly={voiceOnly}
+          onToggleVoice={() => setVoiceOnly((v) => !v)}
+          setFeedback={setFeedback}
+          setFeedbackMsg={setFeedbackMsg}
+          advance={advance}
+        />
+      )}
+    </div>
+  );
+}
+
+// ============================================================
+//   LISTEN VIEW — full story playback with progress bars
+// ============================================================
+function ListenView({
+  segments,
+  createdBy,
+  voiceOnly,
+  onToggleVoice,
+  onFinished,
+  onJumpToPractice,
+}: {
+  segments: LessonSegment[] | null;
+  createdBy: string;
+  voiceOnly: boolean;
+  onToggleVoice: () => void;
+  onFinished: () => void;
+  onJumpToPractice: () => void;
+}) {
+  const [idx, setIdx] = useState(0);
+  const [progress, setProgress] = useState(0);
+  const [playing, setPlaying] = useState(true);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.currentTime = 0;
+    if (playing) v.play().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idx]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    const tick = () => {
+      if (!v.duration) return;
+      setProgress(Math.min(1, v.currentTime / v.duration));
+    };
+    const onEnded = () => {
+      if (segments && idx + 1 < segments.length) {
+        setIdx(idx + 1);
+      } else {
+        setPlaying(false);
+        onFinished();
+      }
+    };
+    v.addEventListener("timeupdate", tick);
+    v.addEventListener("ended", onEnded);
+    return () => {
+      v.removeEventListener("timeupdate", tick);
+      v.removeEventListener("ended", onEnded);
+    };
+  }, [idx, segments, onFinished]);
+
+  if (!segments || segments.length === 0) {
     return (
-      <AppShell>
-        <div className="empty-state">No drills for this lesson.</div>
-      </AppShell>
+      <div className="listen-view empty">
+        <div className="listen-empty-state">
+          <p>No video for this lesson.</p>
+          <button
+            type="button"
+            className="cta-secondary"
+            onClick={onJumpToPractice}
+          >
+            Go to practice
+          </button>
+        </div>
+      </div>
     );
   }
 
+  const current = segments[idx];
+
+  const onTap = (side: "left" | "right") => {
+    if (side === "right") {
+      if (idx + 1 < segments.length) setIdx(idx + 1);
+    } else if (idx > 0) {
+      setIdx(idx - 1);
+    } else if (videoRef.current) {
+      videoRef.current.currentTime = 0;
+    }
+  };
+
+  const togglePlay = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (v.paused) {
+      v.play().catch(() => undefined);
+      setPlaying(true);
+    } else {
+      v.pause();
+      setPlaying(false);
+    }
+  };
+
+  return (
+    <div className="listen-view">
+      <div className="listen-bars">
+        {segments.map((s, i) => (
+          <div key={s.id} className="listen-bar">
+            <div
+              className="listen-bar-fill"
+              style={{
+                width:
+                  i < idx
+                    ? "100%"
+                    : i === idx
+                      ? `${Math.round(progress * 100)}%`
+                      : "0%",
+              }}
+            />
+          </div>
+        ))}
+      </div>
+
+      <div className="listen-stage" onClick={togglePlay}>
+        {voiceOnly ? (
+          <div className="voice-only">
+            <div className={`voice-avatar ${playing ? "pulse" : ""}`}>
+              <span aria-hidden>{createdBy?.[0]?.toUpperCase() ?? "·"}</span>
+            </div>
+            <div className="voice-label">{createdBy}</div>
+          </div>
+        ) : null}
+        <video
+          ref={videoRef}
+          src={current.videoBase64}
+          className={`listen-video ${voiceOnly ? "voice-only-video" : ""}`}
+          playsInline
+          autoPlay
+          controls={false}
+        />
+        <div
+          className="listen-tap left"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTap("left");
+          }}
+          aria-hidden
+        />
+        <div
+          className="listen-tap right"
+          onClick={(e) => {
+            e.stopPropagation();
+            onTap("right");
+          }}
+          aria-hidden
+        />
+        {!playing && (
+          <div className="listen-paused" aria-hidden>
+            ▶
+          </div>
+        )}
+      </div>
+
+      <div className="listen-controls">
+        <button
+          type="button"
+          className={`listen-toggle ${voiceOnly ? "active" : ""}`}
+          onClick={onToggleVoice}
+          aria-label={voiceOnly ? "Show video" : "Voice only"}
+        >
+          {voiceOnly ? "📹 Show video" : "🎧 Voice only"}
+        </button>
+        <button
+          type="button"
+          className="listen-primary"
+          onClick={onJumpToPractice}
+        >
+          Start practice →
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+//   PRACTICE VIEW — mini player + drill area
+// ============================================================
+interface PracticeViewProps {
+  lesson: Lesson;
+  segments: LessonSegment[] | null;
+  offsets: number[];
+  drill?: Drill;
+  drills: Drill[];
+  step: number;
+  feedback: "correct" | "wrong" | null;
+  feedbackMsg: string;
+  blankInput: string;
+  setBlankInput: (s: string) => void;
+  transcribeInput: string;
+  setTranscribeInput: (s: string) => void;
+  listenChoice: string | null;
+  setListenChoice: (s: string | null) => void;
+  buildOrder: number[];
+  setBuildOrder: React.Dispatch<React.SetStateAction<number[]>>;
+  drag: DragState | null;
+  setDrag: (d: DragState | null) => void;
+  answerRef: React.RefObject<HTMLDivElement | null>;
+  bankRef: React.RefObject<HTMLDivElement | null>;
+  voiceOnly: boolean;
+  onToggleVoice: () => void;
+  setFeedback: (s: "correct" | "wrong" | null) => void;
+  setFeedbackMsg: (s: string) => void;
+  advance: () => void;
+}
+
+function PracticeView(props: PracticeViewProps) {
+  const {
+    lesson,
+    segments,
+    offsets,
+    drill,
+    drills,
+    step,
+    feedback,
+    feedbackMsg,
+    blankInput,
+    setBlankInput,
+    transcribeInput,
+    setTranscribeInput,
+    listenChoice,
+    setListenChoice,
+    buildOrder,
+    setBuildOrder,
+    drag,
+    setDrag,
+    answerRef,
+    bankRef,
+    voiceOnly,
+    onToggleVoice,
+    setFeedback,
+    setFeedbackMsg,
+    advance,
+  } = props;
+
+  if (!drill) {
+    return (
+      <div className="prac-content">
+        <div className="empty-state">No drills for this lesson.</div>
+      </div>
+    );
+  }
+
+  const segment = drill.segment;
+  const audioAvailable = Boolean(segment && segments && segments.length > 0);
   const progress = drills.length
     ? ((step + (feedback === "correct" ? 1 : 0)) / drills.length) * 100
     : 0;
 
-  const audioAvailable = Boolean(current.segment && lesson.videoDataUrl);
-
-  // ============================
-  //   DRILL: Build (drag-drop)
-  // ============================
+  // Build / drag handlers
   const startDrag = (
     e: React.PointerEvent,
     chipIdx: number,
@@ -454,7 +851,6 @@ function PracticeContent() {
       );
     };
     if (!drag.moved) {
-      // Tap toggle fallback
       if (drag.origin === "bank") moveBankToAnswer(drag.chipIdx);
       else moveAnswerToBank(drag.chipIdx);
     } else {
@@ -478,12 +874,9 @@ function PracticeContent() {
     };
   };
 
-  // ============================
-  //   CHECK / FOOTER
-  // ============================
   const canCheck = (() => {
     if (feedback === "correct") return false;
-    switch (current.type) {
+    switch (drill.type) {
       case "listen":
         return Boolean(listenChoice);
       case "blank":
@@ -491,7 +884,7 @@ function PracticeContent() {
       case "transcribe":
         return transcribeInput.trim().length > 0;
       case "build":
-        return buildOrder.length === (current.chips?.length ?? 0);
+        return buildOrder.length === (drill.chips?.length ?? 0);
       case "repeat":
         return true;
       default:
@@ -500,226 +893,198 @@ function PracticeContent() {
   })();
 
   const handleCheck = () => {
-    if (!current || !canCheck) return;
-    if (current.type === "listen") {
-      if (listenChoice === current.phrase) {
+    if (!drill || !canCheck) return;
+    if (drill.type === "listen") {
+      if (listenChoice === drill.phrase) {
         setFeedback("correct");
         setFeedbackMsg("Great!");
       } else {
         setFeedback("wrong");
-        setFeedbackMsg(`Correct answer: ${current.phrase}`);
+        setFeedbackMsg(`Correct answer: ${drill.phrase}`);
       }
-    } else if (current.type === "blank") {
-      if (current.answer && isCloseEnough(blankInput, current.answer)) {
+    } else if (drill.type === "blank") {
+      if (drill.answer && isCloseEnough(blankInput, drill.answer)) {
         setFeedback("correct");
         setFeedbackMsg("Nice ear!");
       } else {
         setFeedback("wrong");
-        setFeedbackMsg(`Correct word: ${current.answer ?? "—"}`);
+        setFeedbackMsg(`Correct word: ${drill.answer ?? "—"}`);
       }
-    } else if (current.type === "transcribe") {
-      if (isCloseEnough(transcribeInput, current.phrase)) {
+    } else if (drill.type === "transcribe") {
+      if (isCloseEnough(transcribeInput, drill.phrase)) {
         setFeedback("correct");
         setFeedbackMsg("That's it!");
       } else {
         setFeedback("wrong");
-        setFeedbackMsg(`They said: ${current.phrase}`);
+        setFeedbackMsg(`They said: ${drill.phrase}`);
       }
-    } else if (current.type === "build" && current.chips) {
-      const assembled = buildOrder.map((i) => current.chips![i]).join(" ");
-      if (isCloseEnough(assembled, current.phrase)) {
+    } else if (drill.type === "build" && drill.chips) {
+      const assembled = buildOrder.map((i) => drill.chips![i]).join(" ");
+      if (isCloseEnough(assembled, drill.phrase)) {
         setFeedback("correct");
         setFeedbackMsg("Perfect order!");
       } else {
         setFeedback("wrong");
-        setFeedbackMsg(`Correct: ${current.phrase}`);
+        setFeedbackMsg(`Correct: ${drill.phrase}`);
       }
-    } else if (current.type === "repeat") {
+    } else if (drill.type === "repeat") {
       setFeedback("correct");
       setFeedbackMsg("Nice — you've got this");
     }
   };
 
-  const handleFooterContinue = () => {
-    advance();
-  };
-
   return (
-    <div className="practice-shell">
-      <div className="prac-topbar">
-        <button
-          type="button"
-          className="prac-icon-btn"
-          onClick={() => router.back()}
-          aria-label="Back"
-        >
-          ‹
-        </button>
+    <>
+      <div className="prac-progress-wrap">
         <div className="progress-track prac-progress">
           <div className="progress-fill" style={{ width: `${progress}%` }} />
         </div>
-        {audioAvailable ? (
-          <button
-            type="button"
-            className={`prac-icon-btn audio ${scrubbing ? "scrubbing" : ""}`}
-            onClick={() => playSegment(current.segment)}
-            aria-label="Hear them say it"
-            title="Hear them say it"
-          >
-            🔊
-          </button>
-        ) : (
-          <span className="prac-icon-btn" aria-hidden />
-        )}
       </div>
 
-      {showSourceInfo && (
-        <div className="prac-info-chip" onClick={() => setShowSourceInfo(false)}>
-          Phrases came from your cues — your browser didn&apos;t transcribe
-          audio. Tap to dismiss.
-        </div>
-      )}
-
-      {lesson.videoDataUrl && (
-        <video
-          ref={videoRef}
-          src={lesson.videoDataUrl}
-          className="prac-hidden-video"
-          playsInline
-          preload="auto"
-          controls={false}
-          aria-hidden
-        />
-      )}
-
       <div className="prac-content">
-        {current.type === "build" && current.chips && (
-          <div className="drill-build">
-            <div className="prac-prompt">Drag the words to build what they said</div>
-            <div
-              ref={answerRef}
-              className={`build-answer-zone ${feedback === "correct" ? "correct" : feedback === "wrong" ? "wrong" : ""}`}
-            >
-              {buildOrder.length === 0 ? (
-                <span className="build-placeholder">
-                  Drag words here · or tap
-                </span>
-              ) : (
-                buildOrder.map((idx) => (
-                  <button
-                    key={`a-${idx}`}
-                    type="button"
-                    className="drag-chip placed"
-                    style={dragStyle(idx, "answer")}
-                    onPointerDown={(e) => startDrag(e, idx, "answer")}
-                    onPointerMove={onDragMove}
-                    onPointerUp={onDragEnd}
-                    onPointerCancel={() => setDrag(null)}
-                  >
-                    {current.chips![idx]}
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="build-bank-zone" ref={bankRef}>
-              {current.chips.map((word, idx) => {
-                const used = buildOrder.includes(idx);
-                if (used) {
-                  // Slot stays in the bank as a ghost so layout doesn't jump.
+        {/* Hello Chinese-style mini player on the left of the drill */}
+        <MiniPlayer
+          segments={segments}
+          offsets={offsets}
+          segment={segment}
+          createdBy={lesson.createdBy}
+          voiceOnly={voiceOnly}
+          onToggleVoice={onToggleVoice}
+          drillKey={`${step}-${drill.type}`}
+          audioAvailable={audioAvailable}
+        />
+
+        <div className="prac-drill-area">
+          {drill.type === "build" && drill.chips && (
+            <div className="drill-build">
+              <div className="prac-prompt">Build what they said</div>
+              <div
+                ref={answerRef}
+                className={`build-answer-zone ${feedback === "correct" ? "correct" : feedback === "wrong" ? "wrong" : ""}`}
+              >
+                {buildOrder.length === 0 ? (
+                  <span className="build-placeholder">
+                    Drag or tap words below
+                  </span>
+                ) : (
+                  buildOrder.map((idx) => (
+                    <button
+                      key={`a-${idx}`}
+                      type="button"
+                      className="drag-chip placed"
+                      style={dragStyle(idx, "answer")}
+                      onPointerDown={(e) => startDrag(e, idx, "answer")}
+                      onPointerMove={onDragMove}
+                      onPointerUp={onDragEnd}
+                      onPointerCancel={() => setDrag(null)}
+                    >
+                      {drill.chips![idx]}
+                    </button>
+                  ))
+                )}
+              </div>
+              <div className="build-bank-zone" ref={bankRef}>
+                {drill.chips.map((word, idx) => {
+                  const used = buildOrder.includes(idx);
+                  if (used) {
+                    return (
+                      <span
+                        key={`b-${idx}`}
+                        className="drag-chip ghost"
+                        aria-hidden
+                      >
+                        {word}
+                      </span>
+                    );
+                  }
                   return (
-                    <span key={`b-${idx}`} className="drag-chip ghost" aria-hidden>
+                    <button
+                      key={`b-${idx}`}
+                      type="button"
+                      className="drag-chip"
+                      style={dragStyle(idx, "bank")}
+                      onPointerDown={(e) => startDrag(e, idx, "bank")}
+                      onPointerMove={onDragMove}
+                      onPointerUp={onDragEnd}
+                      onPointerCancel={() => setDrag(null)}
+                    >
                       {word}
-                    </span>
+                    </button>
                   );
-                }
-                return (
+                })}
+              </div>
+            </div>
+          )}
+
+          {drill.type === "listen" && (
+            <div className="drill-listen">
+              <div className="prac-prompt">Tap the phrase you heard</div>
+              <div className="prac-options">
+                {drill.options?.map((opt) => (
                   <button
-                    key={`b-${idx}`}
+                    key={opt}
                     type="button"
-                    className="drag-chip"
-                    style={dragStyle(idx, "bank")}
-                    onPointerDown={(e) => startDrag(e, idx, "bank")}
-                    onPointerMove={onDragMove}
-                    onPointerUp={onDragEnd}
-                    onPointerCancel={() => setDrag(null)}
+                    className={`prac-option ${listenChoice === opt ? "chosen" : ""} ${
+                      feedback === "correct" && opt === drill.phrase ? "correct" : ""
+                    } ${
+                      feedback === "wrong" && listenChoice === opt ? "wrong" : ""
+                    }`}
+                    onClick={() => {
+                      if (feedback === "correct") return;
+                      setListenChoice(opt);
+                    }}
                   >
-                    {word}
+                    {opt}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {current.type === "listen" && (
-          <div className="drill-listen">
-            <div className="prac-prompt">Listen & tap the phrase you heard</div>
-            <div className="prac-phrase-bubble">{current.phrase}</div>
-            <div className="prac-options">
-              {current.options?.map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  className={`prac-option ${listenChoice === opt ? "chosen" : ""} ${
-                    feedback === "correct" && opt === current.phrase ? "correct" : ""
-                  } ${
-                    feedback === "wrong" && listenChoice === opt ? "wrong" : ""
-                  }`}
-                  onClick={() => {
-                    if (feedback === "correct") return;
-                    setListenChoice(opt);
-                  }}
-                >
-                  {opt}
-                </button>
-              ))}
+          {drill.type === "blank" && (
+            <div className="drill-blank">
+              <div className="prac-prompt">Fill in the blank</div>
+              <div className="prac-phrase-bubble">{drill.blanked}</div>
+              <input
+                className="prac-text-input"
+                placeholder="Missing word"
+                value={blankInput}
+                autoFocus
+                onChange={(e) => setBlankInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && canCheck) handleCheck();
+                }}
+              />
             </div>
-          </div>
-        )}
+          )}
 
-        {current.type === "blank" && (
-          <div className="drill-blank">
-            <div className="prac-prompt">Fill in the blank</div>
-            <div className="prac-phrase-bubble">{current.blanked}</div>
-            <input
-              className="prac-text-input"
-              placeholder="Missing word"
-              value={blankInput}
-              autoFocus
-              onChange={(e) => setBlankInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && canCheck) handleCheck();
-              }}
-            />
-          </div>
-        )}
+          {drill.type === "transcribe" && (
+            <div className="drill-transcribe">
+              <div className="prac-prompt">Type what you heard</div>
+              <p className="drill-note">
+                {audioAvailable
+                  ? "Replay using the 🔊 on the mini-player."
+                  : "No audio slice — type it as you remember."}
+              </p>
+              <textarea
+                className="prac-text-input"
+                placeholder="Type what you heard"
+                rows={3}
+                value={transcribeInput}
+                autoFocus
+                onChange={(e) => setTranscribeInput(e.target.value)}
+              />
+            </div>
+          )}
 
-        {current.type === "transcribe" && (
-          <div className="drill-transcribe">
-            <div className="prac-prompt">Listen & type what you heard</div>
-            <p className="drill-note">
-              {audioAvailable
-                ? "Tap the 🔊 above as many times as you need."
-                : "No audio slice for this one — type it as you remember."}
-            </p>
-            <textarea
-              className="prac-text-input"
-              placeholder="Type what you heard"
-              rows={3}
-              value={transcribeInput}
-              autoFocus
-              onChange={(e) => setTranscribeInput(e.target.value)}
-            />
-          </div>
-        )}
-
-        {current.type === "repeat" && (
-          <div className="drill-repeat">
-            <div className="prac-prompt">Say it out loud after your partner</div>
-            <div className="prac-phrase-bubble">{current.phrase}</div>
-            <p className="drill-note">When you&apos;re ready, hit continue.</p>
-          </div>
-        )}
+          {drill.type === "repeat" && (
+            <div className="drill-repeat">
+              <div className="prac-prompt">Say it out loud</div>
+              <div className="prac-phrase-bubble">{drill.phrase}</div>
+              <p className="drill-note">When you&apos;re ready, hit continue.</p>
+            </div>
+          )}
+        </div>
       </div>
 
       <div
@@ -742,12 +1107,174 @@ function PracticeContent() {
             <button
               type="button"
               className="prac-check-btn continue"
-              onClick={handleFooterContinue}
+              onClick={advance}
             >
               {feedback === "wrong" ? "GOT IT" : "CONTINUE"}
             </button>
           </>
         )}
+      </div>
+    </>
+  );
+}
+
+// ============================================================
+//   MINI PLAYER — Hello Chinese-style top-left card
+// ============================================================
+function MiniPlayer({
+  segments,
+  offsets,
+  segment,
+  createdBy,
+  voiceOnly,
+  onToggleVoice,
+  drillKey,
+  audioAvailable,
+}: {
+  segments: LessonSegment[] | null;
+  offsets: number[];
+  segment?: TranscriptSegment;
+  createdBy: string;
+  voiceOnly: boolean;
+  onToggleVoice: () => void;
+  drillKey: string;
+  audioAvailable: boolean;
+}) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const stopTimerRef = useRef<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [muted, setMuted] = useState(false);
+
+  const target = useMemo(() => {
+    if (!segments || !segment) return null;
+    const start = findSegmentForGlobalMs(segments, offsets, segment.startMs);
+    const end = findSegmentForGlobalMs(segments, offsets, segment.endMs);
+    // For simplicity we only seek/scrub WITHIN the segment that contains the
+    // phrase start. Multi-segment phrases (rare for our 5-segment cap) just
+    // play from the start point and pause at segment end.
+    return {
+      idx: start.idx,
+      startMs: start.localMs,
+      endMs:
+        end.idx === start.idx
+          ? end.localMs
+          : segments[start.idx]?.durationMs ?? end.localMs,
+    };
+  }, [segments, offsets, segment]);
+
+  const play = useCallback(() => {
+    if (!audioAvailable || !target) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const startSec = target.startMs / 1000;
+    const endSec = target.endMs / 1000;
+    try {
+      v.currentTime = Math.max(0, startSec - 0.05);
+    } catch {
+      // ignore
+    }
+    v.muted = muted;
+    v.play().catch(() => undefined);
+    setPlaying(true);
+    if (stopTimerRef.current != null) {
+      window.clearTimeout(stopTimerRef.current);
+    }
+    const remaining = Math.max(200, (endSec - startSec) * 1000 + 200);
+    stopTimerRef.current = window.setTimeout(() => {
+      v.pause();
+      try {
+        v.currentTime = startSec;
+      } catch {
+        // ignore
+      }
+      setPlaying(false);
+    }, remaining);
+  }, [audioAvailable, target, muted]);
+
+  // Autoplay on drill entry.
+  useEffect(() => {
+    if (!audioAvailable || !target) return;
+    const id = window.setTimeout(() => play(), 250);
+    return () => window.clearTimeout(id);
+  }, [drillKey, play, audioAvailable, target]);
+
+  useEffect(() => {
+    return () => {
+      if (stopTimerRef.current != null) {
+        window.clearTimeout(stopTimerRef.current);
+      }
+    };
+  }, []);
+
+  const segmentVideo = segments && target ? segments[target.idx] : null;
+
+  return (
+    <div className={`mini-player ${voiceOnly ? "voice-mode" : ""}`}>
+      {voiceOnly ? (
+        <div
+          className={`mini-voice ${playing ? "pulse" : ""}`}
+          onClick={play}
+          role="button"
+          aria-label="Replay"
+        >
+          <div className="mini-voice-avatar">
+            {createdBy?.[0]?.toUpperCase() ?? "·"}
+          </div>
+          <div className="mini-voice-wave" aria-hidden>
+            <span /><span /><span /><span />
+          </div>
+        </div>
+      ) : segmentVideo ? (
+        <div className="mini-video-wrap" onClick={play} role="button">
+          <video
+            ref={videoRef}
+            src={segmentVideo.videoBase64}
+            className="mini-video"
+            playsInline
+            preload="auto"
+            controls={false}
+            muted={muted}
+          />
+          {!playing && (
+            <div className="mini-play-overlay" aria-hidden>
+              ▶
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mini-placeholder" aria-hidden>
+          🎧
+        </div>
+      )}
+
+      <div className="mini-controls">
+        <button
+          type="button"
+          className="mini-icon"
+          onClick={onToggleVoice}
+          aria-label={voiceOnly ? "Show video" : "Voice only"}
+          title={voiceOnly ? "Show video" : "Voice only"}
+        >
+          {voiceOnly ? "📹" : "🎧"}
+        </button>
+        <button
+          type="button"
+          className="mini-icon"
+          onClick={() => setMuted((m) => !m)}
+          aria-label={muted ? "Unmute" : "Mute"}
+          title={muted ? "Unmute" : "Mute"}
+        >
+          {muted ? "🔇" : "🔊"}
+        </button>
+        <button
+          type="button"
+          className="mini-icon replay"
+          onClick={play}
+          aria-label="Replay phrase"
+          title="Replay phrase"
+        >
+          ↻
+        </button>
       </div>
     </div>
   );

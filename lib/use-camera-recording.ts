@@ -11,14 +11,44 @@ export type CameraStatus =
   | "review"
   | "denied";
 
-export interface RecordedPayload {
-  dataUrl: string;
-  transcript: TranscriptSegment[];
+/**
+ * One recorded snap segment in story format. Stored client-side until the
+ * user hits "Send" — `videoBase64` is filled lazily at that point.
+ */
+export interface RecordingSegment {
+  id: string;
+  blob: Blob;
+  url: string;
   durationMs: number;
+  transcript: TranscriptSegment[];
+  thumbnailDataUrl?: string;
+}
+
+/**
+ * The flat payload we ship to /api/lessons for a single concatenated
+ * recording. `segments` carries per-segment data; legacy single-clip
+ * lessons still get a `dataUrl` from the first/only segment.
+ */
+export interface RecordedPayload {
+  segments: Array<{
+    id: string;
+    videoBase64: string;
+    durationMs: number;
+    thumbnailBase64?: string;
+    transcript: TranscriptSegment[];
+  }>;
+  /** Flattened transcript across all segments (timestamps re-based to the global timeline). */
+  transcript: TranscriptSegment[];
+  /** Total duration across all segments in ms. */
+  durationMs: number;
+  /** Legacy: data URL for the first segment, for backward-compat clients. */
+  dataUrl: string;
   recognitionSupported: boolean;
 }
 
-const MAX_SECONDS = 45;
+const MAX_TOTAL_SECONDS = 45;
+const MAX_SEGMENTS = 5;
+const MAX_SR_RESTARTS = 5;
 
 const SR_LOCALES: Record<string, string> = {
   en: "en-US",
@@ -34,6 +64,12 @@ const SR_LOCALES: Record<string, string> = {
   hi: "hi-IN",
   ru: "ru-RU",
 };
+
+function resolveSrLocale(code: string): string {
+  // Accept either the short app code ("es") or a full BCP-47 tag ("es-ES").
+  if (code.includes("-")) return code;
+  return SR_LOCALES[code] ?? `${code}-${code.toUpperCase()}`;
+}
 
 interface SpeechRecognitionAlternative {
   transcript: string;
@@ -72,24 +108,45 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
 }
 
+export type SrErrorKind =
+  | "no-speech"
+  | "audio-capture"
+  | "not-allowed"
+  | "network"
+  | "unknown";
+
 export interface UseCameraRecording {
-  /** Callback ref — pass to a <video> element to attach the live preview. */
   attachVideo: (el: HTMLVideoElement | null) => void;
   status: CameraStatus;
+  /** Seconds elapsed in the CURRENT segment. */
   seconds: number;
-  /** Last completed recording, if any. */
+  /** Seconds across all segments so far. */
+  totalSeconds: number;
+  segments: RecordingSegment[];
+  /** Once finalize() is called, the bundled payload. */
   recorded: RecordedPayload | null;
-  /** Recording URL for inline review playback. */
-  reviewUrl: string | null;
   recognitionSupported: boolean;
   liveTranscript: TranscriptSegment[];
   error: string | null;
-  /** Ask for camera+mic permission. Safe to call multiple times. */
+  /** Non-fatal toasts (SR errors, segment-cap, etc). */
+  toast: string | null;
+  /** Maximum allowed segments. */
+  maxSegments: number;
+  /** Max total seconds across all segments. */
+  maxTotalSeconds: number;
   requestCamera(): Promise<void>;
-  startRecording(language: string): void;
-  stopRecording(): void;
-  /** Drop the recorded clip and return to the live preview. */
-  retake(): Promise<void>;
+  /** Start recording a NEW segment. */
+  startSegment(language: string): void;
+  /** End the current segment; pushes onto `segments`. */
+  endSegment(): void;
+  /** Drop the most recent segment. */
+  removeSegment(id: string): void;
+  /** Drop ALL segments and return to live preview. */
+  resetSegments(): Promise<void>;
+  /** Bundle `segments` into a single payload (sets `recorded`). */
+  finalize(): Promise<RecordedPayload | null>;
+  /** Clear `recorded` and stay on review. */
+  clearRecorded(): void;
 }
 
 export function useCameraRecording(): UseCameraRecording {
@@ -98,24 +155,49 @@ export function useCameraRecording(): UseCameraRecording {
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const recordStartRef = useRef<number>(0);
-  const segmentsRef = useRef<TranscriptSegment[]>([]);
+  /** Cumulative duration across completed segments — for the global timeline. */
+  const cumulativeMsRef = useRef<number>(0);
+  const segmentTranscriptRef = useRef<TranscriptSegment[]>([]);
   const lastEndRef = useRef<number>(0);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
-  const reviewUrlRef = useRef<string | null>(null);
+  const recognitionLangRef = useRef<string>("");
+  const recognitionRestartsRef = useRef<number>(0);
+  /** Pending interim text that hasn't been finalized yet — flushed on stop. */
+  const pendingInterimRef = useRef<string>("");
 
   const [status, setStatus] = useState<CameraStatus>("idle");
   const [seconds, setSeconds] = useState(0);
+  const [totalSeconds, setTotalSeconds] = useState(0);
+  const [segments, setSegments] = useState<RecordingSegment[]>([]);
   const [recorded, setRecorded] = useState<RecordedPayload | null>(null);
-  const [reviewUrl, setReviewUrl] = useState<string | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<TranscriptSegment[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const [recognitionSupported] = useState<boolean>(
     () => getSpeechRecognitionCtor() !== null,
   );
 
+  const flashToast = useCallback((msg: string, ms = 2500) => {
+    setToast(msg);
+    if (toastTimerRef.current != null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, ms);
+  }, []);
+
   const stopRecognition = useCallback(() => {
     try {
-      recognitionRef.current?.stop();
+      if (recognitionRef.current) {
+        // Avoid auto-restart firing on the deliberate stop.
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.stop();
+      }
     } catch {
       // ignore
     }
@@ -131,11 +213,10 @@ export function useCameraRecording(): UseCameraRecording {
       videoRef.current.muted = true;
       await videoRef.current.play();
     } catch {
-      // autoplay can fail until first user gesture — ok, the start tap will retry
+      // autoplay can fail until first user gesture
     }
   }, []);
 
-  /** Callback ref consumers attach to <video>. */
   const attachVideo = useCallback(
     (el: HTMLVideoElement | null) => {
       videoRef.current = el;
@@ -179,86 +260,185 @@ export function useCameraRecording(): UseCameraRecording {
     return () => {
       stopStream();
       stopRecognition();
-      if (reviewUrlRef.current) URL.revokeObjectURL(reviewUrlRef.current);
+      if (toastTimerRef.current != null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      // Best-effort: revoke any object URLs still held by segments.
+      // (segments state is owned by hook; cleanup attempt is a no-op
+      //  if it already happened during normal flow.)
     };
   }, [stopStream, stopRecognition]);
 
-  const startRecognition = useCallback((language: string) => {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) return;
-    try {
-      const rec = new Ctor();
-      rec.lang = SR_LOCALES[language] ?? `${language}-${language.toUpperCase()}`;
-      rec.continuous = true;
-      rec.interimResults = true;
-      rec.onresult = (event) => {
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const result = event.results[i];
-          const text = result[0].transcript.trim();
-          if (!text) continue;
-          if (result.isFinal) {
-            const endMs = performance.now() - recordStartRef.current;
-            const words = Math.max(1, text.split(/\s+/).length);
-            const estDur = Math.min(
-              endMs - lastEndRef.current,
-              words * 380 + 400,
-            );
-            const startMs = Math.max(lastEndRef.current, endMs - estDur);
-            const seg: TranscriptSegment = {
-              text,
-              startMs: Math.round(startMs),
-              endMs: Math.round(endMs),
-            };
-            segmentsRef.current.push(seg);
-            setLiveTranscript([...segmentsRef.current]);
-            lastEndRef.current = endMs;
+  // Forward-ref so onend can re-call the latest version without violating
+  // react-hooks/immutability ("declared after use") ordering.
+  const startRecognitionRef = useRef<(language: string) => void>(() => {});
+
+  const startRecognition = useCallback(
+    (language: string) => {
+      const Ctor = getSpeechRecognitionCtor();
+      if (!Ctor) return;
+      try {
+        const rec = new Ctor();
+        rec.lang = resolveSrLocale(language);
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.onresult = (event) => {
+          let latestInterim = "";
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const result = event.results[i];
+            const text = result[0].transcript.trim();
+            if (!text) continue;
+            if (result.isFinal) {
+              const endMs = performance.now() - recordStartRef.current;
+              const words = Math.max(1, text.split(/\s+/).length);
+              const estDur = Math.min(
+                endMs - lastEndRef.current,
+                words * 380 + 400,
+              );
+              const startMs = Math.max(lastEndRef.current, endMs - estDur);
+              const seg: TranscriptSegment = {
+                text,
+                startMs: Math.round(startMs),
+                endMs: Math.round(endMs),
+              };
+              segmentTranscriptRef.current.push(seg);
+              setLiveTranscript([...segmentTranscriptRef.current]);
+              lastEndRef.current = endMs;
+              pendingInterimRef.current = "";
+            } else {
+              latestInterim = text;
+            }
           }
-        }
-      };
-      rec.onerror = () => {
-        // Network/no-speech errors are common — silently continue. The
-        // recording itself is unaffected.
-      };
-      rec.onend = () => {
+          if (latestInterim) pendingInterimRef.current = latestInterim;
+        };
+        rec.onerror = (e) => {
+          const kind = (e?.error ?? "unknown") as SrErrorKind;
+          if (kind === "not-allowed" || kind === "audio-capture") {
+            flashToast(
+              kind === "not-allowed"
+                ? "Mic permission missing — drills will come from your cues."
+                : "Mic unavailable — drills will come from your cues.",
+              4000,
+            );
+          } else if (kind === "network") {
+            flashToast("Network blip on speech recognition — will keep trying.", 2200);
+          }
+        };
+        rec.onend = () => {
+          const stillRecording = status === "recording";
+          if (
+            stillRecording &&
+            recognitionRestartsRef.current < MAX_SR_RESTARTS
+          ) {
+            recognitionRestartsRef.current += 1;
+            window.setTimeout(() => {
+              if (recognitionRef.current === rec) {
+                startRecognitionRef.current(recognitionLangRef.current);
+              }
+            }, 120);
+            return;
+          }
+          recognitionRef.current = null;
+        };
+        rec.start();
+        recognitionRef.current = rec;
+        recognitionLangRef.current = language;
+      } catch {
         recognitionRef.current = null;
-      };
-      rec.start();
-      recognitionRef.current = rec;
+      }
+    },
+    [flashToast, status],
+  );
+
+  // Keep the ref pointing at the latest function (so onend pulls in fresh deps).
+  useEffect(() => {
+    startRecognitionRef.current = startRecognition;
+  }, [startRecognition]);
+
+  const flushPendingInterim = useCallback(() => {
+    const text = pendingInterimRef.current.trim();
+    if (!text) return;
+    const words = text.split(/\s+/).filter(Boolean).length;
+    if (words < 2) return;
+    const endMs = performance.now() - recordStartRef.current;
+    const estDur = Math.min(endMs - lastEndRef.current, words * 380 + 400);
+    const startMs = Math.max(lastEndRef.current, endMs - estDur);
+    const seg: TranscriptSegment = {
+      text,
+      startMs: Math.round(startMs),
+      endMs: Math.round(endMs),
+    };
+    segmentTranscriptRef.current.push(seg);
+    setLiveTranscript([...segmentTranscriptRef.current]);
+    lastEndRef.current = endMs;
+    pendingInterimRef.current = "";
+  }, []);
+
+  const captureThumbnail = useCallback((): string | undefined => {
+    try {
+      const v = videoRef.current;
+      if (!v || !v.videoWidth || !v.videoHeight) return undefined;
+      const w = 180;
+      const h = Math.round((v.videoHeight / v.videoWidth) * w);
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return undefined;
+      // Match the camera preview's mirror so thumbnails look like what the user saw.
+      ctx.translate(w, 0);
+      ctx.scale(-1, 1);
+      ctx.drawImage(v, 0, 0, w, h);
+      return canvas.toDataURL("image/jpeg", 0.6);
     } catch {
-      recognitionRef.current = null;
+      return undefined;
     }
   }, []);
 
-  const stopRecording = useCallback(() => {
+  const endSegment = useCallback(() => {
     try {
       recorderRef.current?.stop();
     } catch {
       // ignore
     }
-    stopRecognition();
-  }, [stopRecognition]);
+    // recognition is stopped from inside MediaRecorder.onstop so interim
+    // results captured at the tail end have a chance to fire as final.
+  }, []);
 
-  // Tick / 45s cap
+  // Tick. We tick on the CURRENT segment seconds AND the cumulative total.
+  // Once the total exceeds MAX_TOTAL_SECONDS, we auto-stop the current segment.
   useEffect(() => {
     if (status !== "recording") return;
     const id = window.setInterval(() => {
-      setSeconds((s) => {
-        const next = s + 1;
-        if (next >= MAX_SECONDS) {
-          stopRecording();
+      setSeconds((s) => s + 1);
+      setTotalSeconds((t) => {
+        const next = t + 1;
+        if (next >= MAX_TOTAL_SECONDS) {
+          endSegment();
         }
         return next;
       });
     }, 1000);
     return () => clearInterval(id);
-  }, [status, stopRecording]);
+  }, [status, endSegment]);
 
-  const startRecording = useCallback(
+  const startSegment = useCallback(
     (language: string) => {
       if (!mediaRef.current) return;
+      if (segments.length >= MAX_SEGMENTS) {
+        flashToast(`Max ${MAX_SEGMENTS} segments — tap Done to send.`, 2500);
+        return;
+      }
+      if (totalSeconds >= MAX_TOTAL_SECONDS) {
+        flashToast("You've hit the 45s cap — tap Done to send.", 2500);
+        return;
+      }
+
       chunksRef.current = [];
-      segmentsRef.current = [];
+      segmentTranscriptRef.current = [];
       lastEndRef.current = 0;
+      pendingInterimRef.current = "";
+      recognitionRestartsRef.current = 0;
       setLiveTranscript([]);
       setSeconds(0);
 
@@ -273,70 +453,166 @@ export function useCameraRecording(): UseCameraRecording {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
       recorder.onstop = () => {
+        // Give SR a beat to flush any pending interim into final.
+        flushPendingInterim();
+        stopRecognition();
+
         const blob = new Blob(chunksRef.current, { type: mime });
-        const url = URL.createObjectURL(blob);
-        if (reviewUrlRef.current) URL.revokeObjectURL(reviewUrlRef.current);
-        reviewUrlRef.current = url;
-        setReviewUrl(url);
-        const durationMs = Math.round(
-          performance.now() - recordStartRef.current,
+        const segDurationMs = Math.max(
+          1,
+          Math.round(performance.now() - recordStartRef.current),
         );
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          const dataUrl = reader.result as string;
-          const payload: RecordedPayload = {
-            dataUrl,
-            transcript: [...segmentsRef.current],
-            durationMs,
-            recognitionSupported,
-          };
-          setRecorded(payload);
+        // Re-base this segment's transcript timestamps onto the global
+        // timeline so the practice page can scrub a concatenated video later.
+        const globalOffset = cumulativeMsRef.current;
+        const transcriptForSeg: TranscriptSegment[] = segmentTranscriptRef.current.map(
+          (s) => ({
+            text: s.text,
+            startMs: Math.round(s.startMs + globalOffset),
+            endMs: Math.round(s.endMs + globalOffset),
+          }),
+        );
+        const thumbnail = captureThumbnail();
+        const url = URL.createObjectURL(blob);
+        const segment: RecordingSegment = {
+          id: `seg_${Date.now().toString(36)}_${Math.random()
+            .toString(36)
+            .slice(2, 6)}`,
+          blob,
+          url,
+          durationMs: segDurationMs,
+          transcript: transcriptForSeg,
+          thumbnailDataUrl: thumbnail,
         };
-        reader.readAsDataURL(blob);
-        setStatus("review");
+        cumulativeMsRef.current += segDurationMs;
+        setSegments((prev) => [...prev, segment]);
+        const heard = segmentTranscriptRef.current.length;
+        if (heard > 0) {
+          flashToast(`✓ Added — heard ${heard} phrase${heard === 1 ? "" : "s"}`, 1800);
+        } else {
+          flashToast("✓ Added", 1500);
+        }
+        setStatus("ready");
       };
       recordStartRef.current = performance.now();
       recorder.start();
       setStatus("recording");
       startRecognition(language);
     },
-    [recognitionSupported, startRecognition],
+    [
+      segments.length,
+      totalSeconds,
+      captureThumbnail,
+      flashToast,
+      flushPendingInterim,
+      startRecognition,
+      stopRecognition,
+    ],
   );
 
-  const retake = useCallback(async () => {
-    if (reviewUrlRef.current) {
-      URL.revokeObjectURL(reviewUrlRef.current);
-      reviewUrlRef.current = null;
-    }
-    setReviewUrl(null);
-    setRecorded(null);
+  const removeSegment = useCallback((id: string) => {
+    setSegments((prev) => {
+      const target = prev.find((s) => s.id === id);
+      if (target) {
+        try {
+          URL.revokeObjectURL(target.url);
+        } catch {
+          // ignore
+        }
+        cumulativeMsRef.current = Math.max(
+          0,
+          cumulativeMsRef.current - target.durationMs,
+        );
+        setTotalSeconds((t) => Math.max(0, t - Math.round(target.durationMs / 1000)));
+      }
+      return prev.filter((s) => s.id !== id);
+    });
+  }, []);
+
+  const resetSegments = useCallback(async () => {
+    setSegments((prev) => {
+      for (const s of prev) {
+        try {
+          URL.revokeObjectURL(s.url);
+        } catch {
+          // ignore
+        }
+      }
+      return [];
+    });
+    cumulativeMsRef.current = 0;
+    setTotalSeconds(0);
     setSeconds(0);
     setLiveTranscript([]);
-    segmentsRef.current = [];
-    lastEndRef.current = 0;
-    stopRecognition();
+    setRecorded(null);
     if (!mediaRef.current) {
       await requestCamera();
     } else {
       await attachPreview();
       setStatus("ready");
     }
-  }, [attachPreview, requestCamera, stopRecognition]);
+  }, [attachPreview, requestCamera]);
+
+  const finalize = useCallback(async () => {
+    if (segments.length === 0) return null;
+    const segs = await Promise.all(
+      segments.map(async (s) => {
+        const base64 = await blobToBase64(s.blob);
+        return {
+          id: s.id,
+          videoBase64: base64,
+          durationMs: s.durationMs,
+          thumbnailBase64: s.thumbnailDataUrl,
+          transcript: s.transcript,
+        };
+      }),
+    );
+    const transcript: TranscriptSegment[] = segs.flatMap((s) => s.transcript);
+    const durationMs = segs.reduce((acc, s) => acc + s.durationMs, 0);
+    const payload: RecordedPayload = {
+      segments: segs,
+      transcript,
+      durationMs,
+      dataUrl: segs[0]?.videoBase64 ?? "",
+      recognitionSupported,
+    };
+    setRecorded(payload);
+    return payload;
+  }, [segments, recognitionSupported]);
+
+  const clearRecorded = useCallback(() => setRecorded(null), []);
 
   return {
     attachVideo,
     status,
     seconds,
+    totalSeconds,
+    segments,
     recorded,
-    reviewUrl,
     recognitionSupported,
     liveTranscript,
     error,
+    toast,
+    maxSegments: MAX_SEGMENTS,
+    maxTotalSeconds: MAX_TOTAL_SECONDS,
     requestCamera,
-    startRecording,
-    stopRecording,
-    retake,
+    startSegment,
+    endSegment,
+    removeSegment,
+    resetSegments,
+    finalize,
+    clearRecorded,
   };
 }
 
-export const MAX_RECORDING_SECONDS = MAX_SECONDS;
+async function blobToBase64(blob: Blob): Promise<string> {
+  return await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result as string);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+export const MAX_RECORDING_SECONDS = MAX_TOTAL_SECONDS;
+export const MAX_RECORDING_SEGMENTS = MAX_SEGMENTS;

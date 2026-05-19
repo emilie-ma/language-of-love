@@ -28,17 +28,37 @@ Sessions are stored in **localStorage** on each device; lessons sync via **API**
 
 ## Recording → practice pipeline
 
-While `MediaRecorder` records the video, `webkitSpeechRecognition` / `SpeechRecognition` runs in parallel and captures final transcript segments with approximate `{ text, startMs, endMs }` timestamps. On lesson save, segments are cleaned into drill-ready phrases (`PhraseEntry[]`):
+While `MediaRecorder` records each story segment, `webkitSpeechRecognition` / `SpeechRecognition` runs in parallel and captures final transcript chunks with approximate `{ text, startMs, endMs }` timestamps. Recognition starts BEFORE `MediaRecorder.start()` and stops AFTER `MediaRecorder.stop()`. Per-segment transcripts are re-based to a global timeline as each segment ends, so the cleaned phrases line up with the concatenated playback.
 
-1. **Merge** ultra-short segments (< 600ms or < 3 chars) into the neighboring segment so phrases feel like real sentences.
-2. **Split** very long segments (> 8 words) on natural punctuation / conjunction boundaries so drills aren't one giant phrase.
-3. **Deduplicate** consecutive near-duplicates (Levenshtein-tolerant).
+Pipeline used both in the API (`POST /api/lessons`) and previewable client-side:
 
-The cleaned phrases are stored as `lesson.phraseEntries` alongside the raw transcript, with each phrase optionally tagged with the `sourceCue` that was on screen when it was spoken.
+1. **`buildPhraseEntriesFromTranscript`** — clean each segment, drop pure-filler utterances, merge ultra-short pieces (< 600ms / < 3 chars), split long segments (> 8 words) on natural punctuation/conjunctions, and dedupe consecutive near-duplicates. If timestamps are coarse (all the same), we skip the length-based merge so we don't drop everything.
+2. **`buildPhraseEntriesByResplit`** — last-ditch fallback when (1) yields 0 phrases despite real audio: re-joins the raw transcript and re-splits on `[.!?…]|,\s+(?:and|but|so|then|y|et|però)`.
+3. **`phrasesFromCues`** — fallback when no transcript was captured.
+4. **`extractPhrases(script)`** — final degraded fallback.
 
-When the browser doesn't support speech recognition (notably Safari iOS) or no speech was captured, the lesson falls back to splitting the cues that were shown during recording (`phraseSource: "cues"`) and the practice screen surfaces a one-time info chip explaining why.
+The lesson records `phraseSource: "transcript" | "transcript-resplit" | "cues" | "script"` so we can diagnose why a given lesson's drills look the way they do.
 
-Each phrase chip's "🔊 Hear them say it" button scrubs the saved video to `startMs` and pauses at `endMs`, with a subtle pulse on the audio icon while scrubbing.
+Recognition robustness:
+- Restarts automatically on `recognition.onend` while still recording (Chrome stops after long silences). Capped at 5 retries per segment.
+- `no-speech` errors are silently ignored; `not-allowed` / `audio-capture` surface a small in-camera toast.
+- Any pending interim text >= 2 words is flushed as a final segment on `MediaRecorder.stop()`.
+
+Each practice phrase's mini-player scrubs the saved segment to the phrase's local offset and pauses at `endMs`, with a soft scrubbing animation.
+
+## Story-format multi-segment recording
+
+`/record` is a Snapchat-style story builder:
+
+- Tap the record button to start a new segment, tap again to end. Press-and-hold also starts one segment; release stops. Drag-past-threshold locks into hands-free.
+- The top edge shows slim story bars — one slot per segment (cap: 5 segments OR 45s total).
+- A toast (`✓ Added — heard N phrases`) confirms each segment, and a "↺ Redo last" pill drops the most recent.
+- Hit "Review" to enter a full-story playback (Instagram-style top bars, tap-right to advance, tap-left to replay). Each segment has a "Redo this" button; redoing slots the replacement back in order.
+- "Send to {partner}" base64-encodes each segment and `POST /api/lessons`.
+
+## AI-prompted starter cue (`/api/cue-suggestion`)
+
+When the recorder opens `/record`, we call `/api/cue-suggestion` for one short romantic phrase in the partner's learning language with a short hint in the speaker's native language. With `ANTHROPIC_API_KEY` we ask Claude; otherwise we pull from a curated static pool (20+ phrases per `es / fr / ko / zh / ja / en`, smaller pools for `pt / de / it`). A tiny "↻" near the cue re-rolls a new one. The suggestion is held in component state only — each session feels fresh.
 
 ## Local development
 
@@ -52,17 +72,19 @@ Open [http://localhost:3000](http://localhost:3000).
 ### Two-browser test plan
 
 1. Window A (incognito Chrome): complete onboarding as "Starting" (name + languages). Native share opens / copy the invite link.
-2. After 5s you're redirected to `/record`. **Confirm the camera opens immediately** (allow permission). The default mode is Freeform — just camera, a tiny placeholder cue ("Say anything you want them to learn"), the record button, and a small `✨ Inspo` chip in the top-right.
-3. Tap `✨ Inspo`; pick a topic from the sheet (or hit "Write your own" → paste cues). Confirm cues appear as plain left-aligned text on the camera (no card, max 2 lines).
-4. **Quick tap** the record button — confirm it starts recording, the red dot becomes a square, the countdown ring fills (≤45s). Tap again to stop.
-5. **Press-and-hold** the record button — recording starts immediately and continues while you hold; release to stop and review.
-6. **Press, hold, then drag the button sideways** past ~40px — confirm it locks: button morphs to a smaller floating stop indicator that you can release safely. Tap the stop indicator to end.
-7. Confirm the review sheet appears over the blurred camera, with inline playback, a note textarea, **Re-record**, and **Send**. Tap Send → lands on the journal-style `/lessons` page.
-8. Window B (different incognito): paste the invite link → join → land on `/home`. Confirm the floating invite chip is **gone** in Window A once Window B has joined. Confirm the home page is a calm journal layout (no big "Couple status" card).
-9. On `/lessons`, confirm: warm pale-gray background, small "Lessons" label + big "Today" heading, white rounded cards with a topic pill (`✨ Freeform`, etc.) in the top-right of each card, timestamps floated to the LEFT of each card, and a "Send a lesson" pill at the bottom.
-10. Tap a partner lesson → practice it. On the build-the-sentence drill, **drag** a word from the bank into the answer box and back. Confirm the CHECK footer slides up green/red as before.
-11. On any drill with audio, tap the tiny 🔊 icon in the top bar — confirm the saved video scrubs to the segment and pauses at the end.
-12. Finish the lesson; confirm the end screen lists every phrase with its translation into the partner's native language (graceful "(ask your partner for the translation 💌)" without `ANTHROPIC_API_KEY`).
+2. After 5s you're redirected to `/record`. **Confirm the camera opens immediately** (allow permission). Within ~1s you should see an **AI starter cue** ("I love you" / "Let's go on a date this weekend" / "Te amo más cada día" etc.) in plain text over the camera, with a small italic hint line beneath in the speaker's native language. A faint "↻" near the cue re-rolls a fresh one.
+3. Top-right shows the SR language selector and `✨ Inspo`. Pick a topic from Inspo (or "Write your own") — confirm topic cues replace the starter cue.
+4. **Quick tap** the record button — confirm it starts a NEW segment. Story bars across the top show one slim filled pill per recorded segment plus a live-filling slot for the current one. Tap again to end.
+5. **Press-and-hold** the record button — segment starts immediately while held; release stops. Confirm a toast slides in (`✓ Added — heard N phrases`) and the bottom shows `↺ Redo last` + `Review · N`.
+6. **Press, hold, then drag the button sideways** past ~40px — confirm it locks into hands-free; tap the floating stop indicator to end.
+7. Record 3-4 segments in total. Confirm the top story bars now have multiple filled pills; the time pill shows segment count (e.g. `seg 3/5`).
+8. Tap **Review** — full-screen story playback with instagram-style top bars; tap right to advance, left to replay, "↻ Redo this" deletes just one segment and returns you to the camera with the rest preserved. "Re-record all" resets; **Send to {partner}** uploads the full multi-segment lesson.
+9. Window B (different incognito): paste the invite link → join → land on `/home`. Confirm the floating invite chip is **gone** in Window A once Window B has joined.
+10. On `/lessons`, tap the partner's new lesson. Practice page opens on the **Listen** tab by default — the partner's full story plays (segment 1 → 2 → 3) with thin progress bars across the top. When it finishes, the tab auto-switches to **Practice**.
+11. **Practice tab:** confirm a top-left mini-player (~120×160px, rounded 20px, soft shadow) plays just the current phrase's slice. Toggle the **🎧 Voice only** icon — the video disappears behind a pulsing peach avatar with a tiny waveform. Toggle 🔊 to mute. Tap ↻ to replay.
+12. On the build-the-sentence drill, drag a word from the bank into the answer box (and back). Confirm the CHECK footer still slides up green/red.
+13. Finish the lesson; confirm the end screen lists every phrase with its translation back into the partner's native language (or the graceful "(ask your partner for the translation 💌)" fallback when `ANTHROPIC_API_KEY` is unset).
+14. **Transcription smoke test** — record a segment where you speak a clear sentence ("I love you more every day"). Confirm the practice page shows AT LEAST one phrase (NOT "0 phrases to practice"). The `phraseSource` on the lesson should be `"transcript"`; if SR over-filtered, `"transcript-resplit"` is the fallback.
 
 ## Build
 
@@ -108,8 +130,9 @@ GitHub: `emilie-ma/monke-dating` (auto-deploy on push to `main`).
 
 ## Notes & limits
 
-- Recording capped at **45s** with a visible countdown ring around the record button to keep base64-encoded payloads manageable.
+- Recording capped at **45s total across 5 segments** — each segment ≲ 8s is recommended to stay well within the in-memory server store's JSON payload limit. Longer segments still work but inflate the lesson record (base64-encoded video bytes are big).
 - Server lesson store is in-memory (not durable across all Vercel instances); a local cache keeps each device's lessons stable.
 - Transcript timestamps are best-effort. They're estimated from `performance.now()` when each `SpeechRecognition` final result fires, so audio-slice playback is approximate (good enough for short phrases).
 - Mobile-first design; desktop letterboxes the camera (9:16 max) so the framing matches what mobile users see.
 - Camera permission denied → graceful screen with retry button + browser-specific tips; the app never crashes on a permission failure.
+- Legacy single-clip lessons (created before the story-format rollout) still play in the new practice page — the API synthesizes a 1-element `segments` array from `videoDataUrl` when `segments` is missing.

@@ -43,9 +43,31 @@ export interface PhraseEntry {
   translation?: string;
 }
 
-export type PhraseSource = "transcript" | "cues" | "script";
+export type PhraseSource =
+  | "transcript"
+  | "transcript-resplit"
+  | "cues"
+  | "script";
 
 export type LessonKind = "video" | "starter";
+
+/**
+ * One Snapchat-style recorded segment. Lessons can have one (legacy / single-clip)
+ * or several (story-format). Segments are concatenated in `segments` order for
+ * playback; transcript timestamps within a segment are relative to that
+ * segment's own start.
+ */
+export interface LessonSegment {
+  id: string;
+  /** Base64 data URL for the segment video (used in transport + playback). */
+  videoBase64: string;
+  /** Recorded duration in ms for this segment. */
+  durationMs: number;
+  /** Optional thumbnail captured from the first frame. */
+  thumbnailBase64?: string;
+  /** Raw transcript chunks captured during this segment. */
+  transcript?: TranscriptSegment[];
+}
 
 export interface Lesson {
   id: string;
@@ -61,8 +83,10 @@ export interface Lesson {
   phraseEntries?: PhraseEntry[];
   /** Which source we actually used to build `phrases` / `phraseEntries`. */
   phraseSource?: PhraseSource;
-  /** Optional — starter lessons have no recording. */
+  /** Optional — legacy single-clip lessons stored the full clip here. */
   videoDataUrl?: string;
+  /** Story-format multi-segment recording. Prefer this over `videoDataUrl` when present. */
+  segments?: LessonSegment[];
   /** Real spoken segments from the audio when SpeechRecognition was available. */
   transcript?: TranscriptSegment[];
   durationMs?: number;
@@ -74,6 +98,8 @@ export interface Lesson {
   phraseLang?: string;
   /** Target gloss language for translations. */
   glossLang?: string;
+  /** Debug — the AI starter cue suggestion that was shown at recording time. */
+  cueSuggestion?: string;
   createdBy: string;
   createdByRole: CoupleRole;
   createdAt: string;

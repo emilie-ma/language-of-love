@@ -147,17 +147,26 @@ export function isCloseEnough(typed: string, target: string): boolean {
 const MIN_PHRASE_MS = 600;
 const MIN_PHRASE_CHARS = 3;
 const MAX_PHRASE_WORDS = 8;
-const SPLIT_RE = /\s*(?:,|;|\.|\?|!| and | but | so | because | y | pero | mais | et | porque | então | aber | und )\s+/i;
+const SPLIT_RE = /\s*(?:,|;|\.|\?|!| and | but | so | because | y | pero | però | mais | et | porque | então | aber | und )\s+/i;
+
+/** Sentence-level split for re-splitting raw transcript text when timestamps are unusable. */
+const SENTENCE_SPLIT_RE = /[.!?…]+\s+|,\s+(?:and|but|so|then|y|pero|però|mais|et|porque|aber|und)\b/i;
 
 /**
- * Convert raw SpeechRecognition segments into drill-ready phrases:
- *  - merges ultra-short segments (< 600ms or < 3 chars) into a neighbor
- *  - splits very long segments (> 8 words) on natural punctuation/conjunctions
- *  - deduplicates consecutive near-duplicates
+ * Convert raw SpeechRecognition segments into drill-ready phrases.
  *
- * This is the canonical recording→practice pipeline used everywhere the
- * lesson is built — both server-side (POST /api/lessons) and in any
- * client-side previews.
+ * Strategy (in order):
+ *  1. Clean each segment (trim whitespace, drop pure-filler utterances).
+ *  2. Merge ultra-short segments into a neighbor.
+ *  3. Split very long segments (> 8 words) on natural punctuation/conjunctions.
+ *  4. Deduplicate consecutive near-duplicates.
+ *
+ * If timestamps are coarse (all segments share the same start/end — which
+ * happens when SR doesn't expose timing), we don't drop segments just for
+ * being short. We keep them in index order.
+ *
+ * Returns an empty array only when the cleaned segments yield nothing —
+ * callers should fall back to `phrasesFromCues` or `buildPhraseEntriesByResplit`.
  */
 export function buildPhraseEntriesFromTranscript(
   transcript: TranscriptSegment[],
@@ -176,17 +185,38 @@ export function buildPhraseEntriesFromTranscript(
   }
   if (!cleaned.length) return [];
 
+  // Detect "coarse timing" — when SR doesn't expose useful timing, all
+  // segments often share identical startMs/endMs (or all zeros). In that
+  // case we MUST NOT drop short segments — fall back to pure index order.
+  const coarseTiming = (() => {
+    if (cleaned.length < 2) return false;
+    const allSame = cleaned.every(
+      (s) =>
+        s.startMs === cleaned[0].startMs && s.endMs === cleaned[0].endMs,
+    );
+    return allSame;
+  })();
+
   const merged: TranscriptSegment[] = [];
-  for (const seg of cleaned) {
-    const last = merged[merged.length - 1];
-    const durMs = Math.max(0, seg.endMs - seg.startMs);
-    const charCount = seg.text.replace(/\s+/g, "").length;
-    const tooShort = durMs < MIN_PHRASE_MS || charCount < MIN_PHRASE_CHARS;
-    if (last && tooShort && seg.startMs - last.endMs < 1200) {
-      last.text = cleanSpoken(`${last.text} ${seg.text}`);
-      last.endMs = seg.endMs;
-    } else {
+  if (coarseTiming) {
+    // Keep everything; just deduplicate consecutive identical strings.
+    for (const seg of cleaned) {
+      const last = merged[merged.length - 1];
+      if (last && cleanSpoken(last.text) === cleanSpoken(seg.text)) continue;
       merged.push({ ...seg });
+    }
+  } else {
+    for (const seg of cleaned) {
+      const last = merged[merged.length - 1];
+      const durMs = Math.max(0, seg.endMs - seg.startMs);
+      const charCount = seg.text.replace(/\s+/g, "").length;
+      const tooShort = durMs < MIN_PHRASE_MS || charCount < MIN_PHRASE_CHARS;
+      if (last && tooShort && seg.startMs - last.endMs < 1200) {
+        last.text = cleanSpoken(`${last.text} ${seg.text}`);
+        last.endMs = seg.endMs;
+      } else {
+        merged.push({ ...seg });
+      }
     }
   }
 
@@ -241,6 +271,72 @@ export function buildPhraseEntriesFromTranscript(
   }
 
   return deduped.slice(0, 8);
+}
+
+/**
+ * Last-ditch re-splitter for when `buildPhraseEntriesFromTranscript` returns
+ * 0 phrases despite the user actually having spoken. We concatenate the raw
+ * transcript text and split on sentence-y punctuation (or, failing that,
+ * conjunctions like "and / but / y / et / però").
+ *
+ * Used as a fallback in POST /api/lessons before we degrade to cue-based phrases.
+ */
+export function buildPhraseEntriesByResplit(
+  transcript: TranscriptSegment[],
+  cues?: string[],
+): PhraseEntry[] {
+  if (!transcript?.length) return [];
+  const joined = transcript
+    .map((s) => cleanSpoken(s.text))
+    .filter(Boolean)
+    .join(" ");
+  if (!joined) return [];
+
+  let parts = joined
+    .split(SENTENCE_SPLIT_RE)
+    .map((p) => cleanSpoken(p))
+    .filter((p) => p.split(/\s+/).filter(Boolean).length >= 2);
+
+  if (parts.length === 0) {
+    // No clean sentence breaks — fall back to splitting on conjunctions.
+    parts = joined
+      .split(SPLIT_RE)
+      .map((p) => cleanSpoken(p))
+      .filter((p) => p.split(/\s+/).filter(Boolean).length >= 2);
+  }
+
+  if (parts.length === 0 && joined.split(/\s+/).filter(Boolean).length >= 2) {
+    // Single big phrase is better than 0.
+    parts = [joined];
+  }
+
+  // Compute approx per-part timing by proportionally distributing the joined duration.
+  const startMs = Math.min(...transcript.map((s) => s.startMs));
+  const endMs = Math.max(...transcript.map((s) => s.endMs));
+  const totalMs = Math.max(1, endMs - startMs);
+  const totalWords = Math.max(1, joined.split(/\s+/).filter(Boolean).length);
+  const validTiming = endMs > startMs;
+
+  let cursor = startMs;
+  const out: PhraseEntry[] = [];
+  for (const text of parts) {
+    if (!text) continue;
+    const w = text.split(/\s+/).filter(Boolean).length;
+    const partDur = Math.round((w / totalWords) * totalMs);
+    const entry: PhraseEntry = { text };
+    if (validTiming) {
+      entry.startMs = Math.round(cursor);
+      entry.endMs = Math.round(Math.min(endMs, cursor + partDur));
+    }
+    if (cues?.length) {
+      const cueMatch = matchCueForPhrase(text, cues);
+      if (cueMatch) entry.sourceCue = cueMatch;
+    }
+    out.push(entry);
+    cursor += partDur;
+  }
+
+  return out.slice(0, 8);
 }
 
 function matchCueForPhrase(text: string, cues: string[]): string | undefined {
