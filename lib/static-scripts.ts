@@ -1,12 +1,36 @@
 import type { TopicId } from "./topics";
 import { langName } from "./languages";
 
-const TEMPLATES: Record<Exclude<TopicId, "freeform">, string[]> = {
+const TEMPLATES: Record<string, string[]> = {
   daily: [
     "Good morning, my love — I hope you slept well.",
     "Today I want to tell you about my favorite part of the day.",
     "After work, I like to cook something simple and call you.",
     "Thank you for learning with me — it means everything.",
+  ],
+  day: [
+    "Hi love — let me tell you about my day.",
+    "The morning started slow, with too much coffee.",
+    "Around lunch I thought about you and smiled.",
+    "Tonight I want to hear every detail of your day too.",
+  ],
+  flirty: [
+    "Just so you know, I miss your face right now.",
+    "I keep thinking about the way you laugh.",
+    "Hurry home — I saved a kiss for you.",
+    "You make me ridiculously happy.",
+  ],
+  inside: [
+    "Okay, you know how we always say 'remember that one time'?",
+    "I just thought of it again and laughed out loud in public.",
+    "Only you would get why this is so funny.",
+    "We are absolutely insufferable and I love us.",
+  ],
+  memory: [
+    "I keep going back to that one afternoon we shared.",
+    "I can still picture exactly where we were standing.",
+    "You said something small that I never forgot.",
+    "I want to make a hundred more memories like that with you.",
   ],
   travel: [
     "One day, let's take a train somewhere we've never been.",
@@ -48,6 +72,6 @@ export function staticScript(
       `I can't wait to learn from your recording too.`,
     ];
   }
-  const base = TEMPLATES[topic];
+  const base = TEMPLATES[topic] ?? TEMPLATES.daily;
   return base.map((line) => `${line} (${lang})`);
 }

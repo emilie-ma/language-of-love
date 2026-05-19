@@ -62,6 +62,13 @@ export function listLessons(coupleId: string): Lesson[] {
     .filter((l): l is Lesson => Boolean(l));
 }
 
+export function listLessonsByKind(
+  coupleId: string,
+  kind: NonNullable<Lesson["kind"]>,
+): Lesson[] {
+  return listLessons(coupleId).filter((l) => l.kind === kind);
+}
+
 export function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }

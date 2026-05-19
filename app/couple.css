@@ -260,3 +260,298 @@
   line-height: 1.5;
   margin-top: 8px;
 }
+
+/* Topic chip hint text */
+.topic-chip .topic-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--text-light);
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+/* Freeform & notes textareas */
+.freeform-box {
+  margin: 12px 20px 0;
+  padding: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.freeform-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.freeform-toggle .pill {
+  flex: 1;
+  padding: 8px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--warm-bg);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  color: var(--text-mid);
+}
+.freeform-toggle .pill.active {
+  background: var(--peach);
+  color: white;
+  border-color: var(--peach);
+  font-weight: 600;
+}
+.freeform-textarea {
+  width: 100%;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--warm-bg);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+  resize: vertical;
+}
+.freeform-note {
+  font-size: 13px;
+  color: var(--text-mid);
+  line-height: 1.5;
+}
+.notes-box {
+  margin: 12px 20px 0;
+  padding: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+/* Live transcript while recording */
+.live-transcript {
+  margin: 12px 0 4px;
+  padding: 12px 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.transcript-line {
+  font-size: 13.5px;
+  line-height: 1.5;
+  padding: 4px 0;
+}
+.transcript-line.final { color: var(--text-dark); }
+.transcript-line.interim { color: var(--text-light); font-style: italic; }
+.transcript-hint { font-size: 12px; color: var(--text-light); }
+
+/* REC badge warning state */
+.rec-badge.warn {
+  background: #f0a23a;
+  color: white;
+}
+
+/* Topic recap on record page */
+.topic-recap {
+  margin: 8px 20px 0;
+  font-size: 13px;
+  color: var(--text-mid);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.topic-recap-warn { color: #c45c4a; font-size: 12px; }
+
+/* Practice video element (hidden-ish; just for scrubbing audio) */
+.practice-video {
+  width: calc(100% - 40px);
+  margin: 0 20px 12px;
+  max-height: 180px;
+  background: #1a1010;
+  border-radius: var(--radius-sm);
+  object-fit: cover;
+}
+
+/* Drill: hear the original audio slice */
+.hear-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--peach-light);
+  background: var(--peach-light);
+  color: var(--peach);
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 13px;
+  cursor: pointer;
+  margin-bottom: 14px;
+}
+
+/* Build (tap-to-order) drill */
+.build-answer {
+  min-height: 56px;
+  padding: 10px;
+  border: 1.5px dashed var(--border);
+  border-radius: 12px;
+  margin-bottom: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: flex-start;
+}
+.build-answer .placeholder {
+  color: var(--text-light);
+  font-size: 13px;
+  padding: 6px;
+}
+.chip-bank {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.chip {
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--warm-bg);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  color: var(--text-dark);
+}
+.chip.used {
+  opacity: 0.35;
+  cursor: default;
+}
+.chip.placed {
+  background: white;
+  border-color: var(--peach-light);
+}
+.build-actions {
+  display: flex;
+  gap: 8px;
+}
+.build-actions .btn-secondary {
+  flex: 1;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--warm-beige);
+  font-family: inherit;
+  cursor: pointer;
+}
+.build-actions .onboarding-btn { flex: 2; }
+
+.drill-correct {
+  color: #2f8d57;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* End-of-practice translation list */
+.gloss-list {
+  margin-top: 20px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+.gloss-row {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.gloss-row:last-child { border-bottom: none; }
+.gloss-phrase { font-weight: 600; font-size: 14px; }
+.gloss-translation {
+  font-size: 13px;
+  color: var(--text-mid);
+  margin-top: 2px;
+}
+
+/* Starter CTA on home */
+.starter-cta {
+  margin: 12px 20px 16px;
+  padding: 16px;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(135deg, var(--peach-light), #f7f0ff);
+  border: 1px solid #e0d0f5;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.starter-cta-emoji {
+  font-size: 28px;
+  line-height: 1;
+}
+.starter-cta-body { flex: 1; }
+.starter-cta-body strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+.starter-cta-body p {
+  font-size: 13px;
+  color: var(--text-mid);
+  margin-bottom: 10px;
+  line-height: 1.45;
+}
+.starter-cta .cta-primary {
+  display: inline-block;
+  padding: 10px 16px;
+  font-size: 14px;
+}
+
+/* Lesson card variants */
+.lesson-card.starter {
+  background: linear-gradient(135deg, #ffffff, var(--peach-light));
+  border-color: #f3d4c5;
+}
+.lesson-note {
+  margin-top: 8px;
+  font-style: italic;
+  color: var(--text-mid);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+/* Onboarding progress dots & redirect tip */
+.progress-dots {
+  display: flex;
+  gap: 6px;
+  margin: 8px 0 14px;
+}
+.progress-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border);
+}
+.progress-dot.filled { background: var(--peach); }
+
+.invite-action-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.invite-action-row .copy-btn { flex: 1; }
+.copy-btn.primary {
+  background: var(--peach);
+  color: white;
+  border-color: var(--peach);
+}
+
+.redirect-tip {
+  margin-top: 16px;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--card-bg);
+  border: 1px dashed var(--peach);
+}
+.redirect-tip p {
+  font-size: 13.5px;
+  color: var(--text-mid);
+  line-height: 1.5;
+  margin-bottom: 8px;
+}

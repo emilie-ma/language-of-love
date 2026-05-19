@@ -11,6 +11,54 @@ import {
 import { useCouple } from "@/lib/hooks";
 import type { Lesson } from "@/lib/types";
 
+function LessonCard({
+  lesson,
+  fromPartner,
+  playing,
+  onTogglePlay,
+}: {
+  lesson: Lesson;
+  fromPartner: boolean;
+  playing: boolean;
+  onTogglePlay: () => void;
+}) {
+  const isStarter = lesson.kind === "starter";
+  return (
+    <div className={`lesson-card ${isStarter ? "starter" : ""}`}>
+      <h3>
+        {isStarter ? "💌 " : ""}
+        {lesson.topicLabel} {lesson.topic === "freeform" ? "✨" : ""}
+      </h3>
+      <div className="lesson-meta">
+        {isStarter
+          ? "Auto-sent when your space was created"
+          : `${new Date(lesson.createdAt).toLocaleDateString()} · ${lesson.phrases.length} practice phrases`}
+      </div>
+      {lesson.notes && <p className="lesson-note">“{lesson.notes}”</p>}
+      {playing && lesson.videoDataUrl && (
+        <video
+          src={lesson.videoDataUrl}
+          controls
+          className="video-preview"
+          style={{ marginTop: 12, borderRadius: 12 }}
+        />
+      )}
+      <div className="lesson-actions">
+        {lesson.videoDataUrl && (
+          <button type="button" className="btn-watch" onClick={onTogglePlay}>
+            {playing ? "Hide" : "Play video"}
+          </button>
+        )}
+        {fromPartner && (
+          <Link href={`/practice/${lesson.id}`} className="btn-practice">
+            {isStarter ? "Try the welcome drills" : "Practice drills"}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LessonsContent() {
   const { state } = useCouple();
   const [lessons, setLessons] = useState<Lesson[]>([]);
@@ -62,37 +110,15 @@ function LessonsContent() {
               From partner
             </div>
             {fromPartner.map((l) => (
-              <div key={l.id} className="lesson-card">
-                <h3>
-                  {l.topicLabel} {l.topic === "freeform" ? "✨" : ""}
-                </h3>
-                <div className="lesson-meta">
-                  {new Date(l.createdAt).toLocaleDateString()} ·{" "}
-                  {l.phrases.length} practice phrases
-                </div>
-                {playing === l.id && (
-                  <video
-                    src={l.videoDataUrl}
-                    controls
-                    className="video-preview"
-                    style={{ marginTop: 12, borderRadius: 12 }}
-                  />
-                )}
-                <div className="lesson-actions">
-                  <button
-                    type="button"
-                    className="btn-watch"
-                    onClick={() =>
-                      setPlaying(playing === l.id ? null : l.id)
-                    }
-                  >
-                    {playing === l.id ? "Hide" : "Play video"}
-                  </button>
-                  <Link href={`/practice/${l.id}`} className="btn-practice">
-                    Practice drills
-                  </Link>
-                </div>
-              </div>
+              <LessonCard
+                key={l.id}
+                lesson={l}
+                fromPartner
+                playing={playing === l.id}
+                onTogglePlay={() =>
+                  setPlaying(playing === l.id ? null : l.id)
+                }
+              />
             ))}
           </>
         )}
@@ -103,12 +129,15 @@ function LessonsContent() {
               You sent
             </div>
             {fromMe.map((l) => (
-              <div key={l.id} className="lesson-card">
-                <h3>{l.topicLabel}</h3>
-                <div className="lesson-meta">
-                  Sent {new Date(l.createdAt).toLocaleDateString()}
-                </div>
-              </div>
+              <LessonCard
+                key={l.id}
+                lesson={l}
+                fromPartner={false}
+                playing={playing === l.id}
+                onTogglePlay={() =>
+                  setPlaying(playing === l.id ? null : l.id)
+                }
+              />
             ))}
           </>
         )}

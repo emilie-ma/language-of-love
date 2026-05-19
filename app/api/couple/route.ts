@@ -1,12 +1,46 @@
 import { NextResponse } from "next/server";
-import type { CoupleMember, CoupleSession } from "@/lib/types";
+import type { CoupleMember, CoupleSession, Lesson } from "@/lib/types";
 import {
   generateId,
   generateInviteCode,
   getCouple,
   getCoupleByInvite,
+  listLessonsByKind,
   saveCouple,
+  saveLesson,
 } from "@/lib/server-store";
+import { buildStarterLesson } from "@/lib/starter-script";
+
+const STARTER_AUTHOR = "Language of Love 💌";
+
+function ensureStarterLesson(
+  session: CoupleSession,
+  starter: CoupleMember,
+): Lesson | null {
+  if (listLessonsByKind(session.coupleId, "starter").length > 0) return null;
+  const built = buildStarterLesson({
+    starterName: starter.name,
+    starterSpeaks: starter.speaks,
+    starterLearning: starter.learning,
+  });
+  const lesson: Lesson = {
+    id: generateId("lesson"),
+    coupleId: session.coupleId,
+    topic: "starter",
+    topicLabel: "Welcome from your partner",
+    script: built.script,
+    phrases: built.phrases,
+    phraseLang: built.phraseLang,
+    glossLang: built.glossLang,
+    notes: `${starter.name} started your shared space and queued this little hello while you join.`,
+    createdBy: STARTER_AUTHOR,
+    createdByRole: "starter",
+    createdAt: new Date().toISOString(),
+    kind: "starter",
+  };
+  saveLesson(lesson);
+  return lesson;
+}
 
 export async function POST(request: Request) {
   const body = await request.json();
@@ -42,6 +76,7 @@ export async function POST(request: Request) {
     };
 
     saveCouple(session);
+    ensureStarterLesson(session, member);
     return NextResponse.json({ session, memberId: member.id });
   }
 
@@ -74,6 +109,13 @@ export async function POST(request: Request) {
       members: [...existing.members, member],
     };
     saveCouple(session);
+
+    // Safety net — if for some reason the starter lesson didn't get created
+    // (e.g. couple was created before this feature shipped), make one now
+    // using the starter member's languages.
+    const starter = session.members.find((m) => m.role === "starter");
+    if (starter) ensureStarterLesson(session, starter);
+
     return NextResponse.json({ session, memberId: member.id });
   }
 

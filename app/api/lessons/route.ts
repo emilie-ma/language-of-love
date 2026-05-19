@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import type { CoupleRole, Lesson } from "@/lib/types";
-import { extractPhrases } from "@/lib/phrases";
+import type { CoupleRole, Lesson, TranscriptSegment } from "@/lib/types";
+import { extractPhrases, extractPhrasesFromTranscript } from "@/lib/phrases";
 import { topicLabel } from "@/lib/topics";
 import {
   generateId,
@@ -26,13 +26,23 @@ export async function POST(request: Request) {
     topic,
     script,
     videoDataUrl,
+    transcript,
+    durationMs,
+    notes,
+    phraseLang,
+    glossLang,
     createdBy,
     createdByRole,
   } = body as {
     coupleId: string;
     topic: string;
     script: string[];
-    videoDataUrl: string;
+    videoDataUrl?: string;
+    transcript?: TranscriptSegment[];
+    durationMs?: number;
+    notes?: string;
+    phraseLang?: string;
+    glossLang?: string;
     createdBy: string;
     createdByRole: CoupleRole;
   };
@@ -42,17 +52,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Couple not found" }, { status: 404 });
   }
 
+  // Prefer phrases derived from the *actual recording* when we have a transcript.
+  let phrases: string[];
+  let cleanedTranscript: TranscriptSegment[] | undefined;
+  if (transcript && transcript.length > 0) {
+    const extracted = extractPhrasesFromTranscript(transcript);
+    phrases = extracted.phrases.length
+      ? extracted.phrases
+      : extractPhrases(script ?? []);
+    cleanedTranscript = extracted.segments.length
+      ? extracted.segments
+      : transcript;
+  } else {
+    phrases = extractPhrases(script ?? []);
+  }
+
   const lesson: Lesson = {
     id: generateId("lesson"),
     coupleId,
     topic,
-    topicLabel: topicLabel(topic),
-    script,
-    phrases: extractPhrases(script),
+    topicLabel: topic === "freeform" ? "Freeform" : topicLabel(topic),
+    script: script ?? [],
+    phrases,
     videoDataUrl,
+    transcript: cleanedTranscript,
+    durationMs,
+    notes: notes?.trim() || undefined,
+    phraseLang,
+    glossLang,
     createdBy,
     createdByRole,
     createdAt: new Date().toISOString(),
+    kind: "video",
   };
 
   saveLesson(lesson);

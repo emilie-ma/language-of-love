@@ -1,14 +1,92 @@
-export const TOPICS = [
-  { id: "daily", label: "Daily life", emoji: "☀️" },
-  { id: "travel", label: "Travel", emoji: "✈️" },
-  { id: "food", label: "Food", emoji: "🍜" },
-  { id: "feelings", label: "Feelings", emoji: "💕" },
-  { id: "future", label: "Future plans", emoji: "🌅" },
-  { id: "freeform", label: "Freeform", emoji: "✨" },
-] as const;
+export interface Topic {
+  id: string;
+  label: string;
+  emoji: string;
+  hint: string;
+  /** Optional prompt hint passed to AI script generation. */
+  promptHint?: string;
+}
+
+export const TOPICS: readonly Topic[] = [
+  {
+    id: "daily",
+    label: "Daily life",
+    emoji: "☀️",
+    hint: "Coffee, commute, the little stuff",
+    promptHint: "small moments from a normal day together",
+  },
+  {
+    id: "day",
+    label: "Tell me about your day",
+    emoji: "📝",
+    hint: "Catch them up on what happened",
+    promptHint: "describe what happened today, ups and downs",
+  },
+  {
+    id: "flirty",
+    label: "Flirty & affectionate",
+    emoji: "💋",
+    hint: "Sweet things you don't say enough",
+    promptHint:
+      "playful, affectionate, slightly flirty — sweet, never crude",
+  },
+  {
+    id: "inside",
+    label: "Inside jokes",
+    emoji: "🤝",
+    hint: "Reference the running bits only you two get",
+    promptHint: "leans on a private inside joke; let it be a little weird",
+  },
+  {
+    id: "memory",
+    label: "Memory we share",
+    emoji: "🎞️",
+    hint: "Reminisce about one specific moment",
+    promptHint: "recount a specific shared memory in vivid detail",
+  },
+  {
+    id: "future",
+    label: "Future together",
+    emoji: "🌅",
+    hint: "Trips, dreams, the plan",
+    promptHint: "future plans you're building together",
+  },
+  {
+    id: "travel",
+    label: "Travel",
+    emoji: "✈️",
+    hint: "Somewhere you've been or want to go",
+    promptHint: "a trip, real or daydreamed",
+  },
+  {
+    id: "food",
+    label: "Food",
+    emoji: "🍜",
+    hint: "What you ate, what they should try",
+    promptHint: "food you love, comfort dishes, cooking together",
+  },
+  {
+    id: "feelings",
+    label: "Feelings",
+    emoji: "💕",
+    hint: "Just say what's on your heart",
+    promptHint: "tender, honest feelings",
+  },
+  {
+    id: "freeform",
+    label: "Freeform",
+    emoji: "✨",
+    hint: "Write your own — or just hit record",
+    promptHint: "open-ended; whatever they want to say",
+  },
+];
 
 export type TopicId = (typeof TOPICS)[number]["id"];
 
 export function topicLabel(id: string): string {
   return TOPICS.find((t) => t.id === id)?.label ?? id;
+}
+
+export function topicById(id: string): Topic | undefined {
+  return TOPICS.find((t) => t.id === id);
 }

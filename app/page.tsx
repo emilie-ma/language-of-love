@@ -1,19 +1,42 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import AppShell from "./components/AppShell";
 import LangGrid from "./components/LangGrid";
 import { inviteUrl, saveCoupleLocal } from "@/lib/couple-client";
 
-type Mode = "choose" | "start" | "join" | "invite";
+type Mode = "choose" | "form" | "invite";
+type FormKind = "start" | "join";
+type FormStep = "name" | "languages";
+
+function ProgressDots({
+  total,
+  current,
+}: {
+  total: number;
+  current: number;
+}) {
+  return (
+    <div className="progress-dots" aria-hidden>
+      {Array.from({ length: total }).map((_, i) => (
+        <span
+          key={i}
+          className={`progress-dot ${i <= current ? "filled" : ""}`}
+        />
+      ))}
+    </div>
+  );
+}
 
 function OnboardingInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const presetJoin = searchParams.get("join");
 
-  const [mode, setMode] = useState<Mode>(presetJoin ? "join" : "choose");
+  const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
+  const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
+  const [formStep, setFormStep] = useState<FormStep>("name");
   const [name, setName] = useState("");
   const [speaks, setSpeaks] = useState("en");
   const [learning, setLearning] = useState("");
@@ -25,6 +48,27 @@ function OnboardingInner() {
     code: string;
     coupleId: string;
   } | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [autoRedirectIn, setAutoRedirectIn] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (autoRedirectIn === null) return;
+    if (autoRedirectIn <= 0) {
+      router.push("/record");
+      return;
+    }
+    const id = window.setTimeout(
+      () => setAutoRedirectIn((n) => (n ?? 0) - 1),
+      1000,
+    );
+    return () => clearTimeout(id);
+  }, [autoRedirectIn, router]);
+
+  const startKind = (k: FormKind) => {
+    setKind(k);
+    setMode("form");
+    setFormStep("name");
+  };
 
   const createCouple = async () => {
     setLoading(true);
@@ -90,14 +134,14 @@ function OnboardingInner() {
             Learn <em>together</em> 💞
           </h1>
           <p>
-            One of you starts — the other joins with a code. Record bite-sized video
-            lessons for each other.
+            One of you starts — the other joins with a code. Record bite-sized
+            video lessons for each other.
           </p>
           <div className="choice-grid">
             <button
               type="button"
               className="choice-card selected"
-              onClick={() => setMode("start")}
+              onClick={() => startKind("start")}
             >
               <span className="emoji">🌱</span>
               <h3>Starting</h3>
@@ -106,7 +150,7 @@ function OnboardingInner() {
             <button
               type="button"
               className="choice-card"
-              onClick={() => setMode("join")}
+              onClick={() => startKind("join")}
             >
               <span className="emoji">🔗</span>
               <h3>Joining</h3>
@@ -120,6 +164,34 @@ function OnboardingInner() {
 
   if (mode === "invite" && createdInvite) {
     const link = inviteUrl(createdInvite.code);
+    const handleCopy = async () => {
+      try {
+        await navigator.clipboard.writeText(link);
+      } catch {
+        // ignore
+      }
+      setCopied(true);
+      if (autoRedirectIn === null) setAutoRedirectIn(5);
+    };
+    const handleShare = async () => {
+      const nav = navigator as Navigator & {
+        share?: (data: ShareData) => Promise<void>;
+      };
+      if (nav.share) {
+        try {
+          await nav.share({
+            title: "Language of Love",
+            text: "Join me on Language of Love 💌",
+            url: link,
+          });
+          if (autoRedirectIn === null) setAutoRedirectIn(5);
+        } catch {
+          // user cancelled — fine
+        }
+      } else {
+        await handleCopy();
+      }
+    };
     return (
       <AppShell hideNav>
         <div className="onboarding page-pad">
@@ -127,34 +199,80 @@ function OnboardingInner() {
             Invite <em>your person</em>
           </h1>
           <p>
-            Share this code or link. When they join, you can send each other video
-            lessons.
+            Share this code or link. As soon as they join, your auto-welcome
+            lesson is waiting for them.
           </p>
           <div className="invite-box">
             <div className="section-label">Invite code</div>
             <div className="invite-code">{createdInvite.code}</div>
             <p className="invite-link">{link}</p>
+            <div className="invite-action-row">
+              <button
+                type="button"
+                className="copy-btn"
+                onClick={handleCopy}
+              >
+                {copied ? "Copied!" : "Copy link"}
+              </button>
+              <button
+                type="button"
+                className="copy-btn primary"
+                onClick={handleShare}
+              >
+                Share invite
+              </button>
+            </div>
+          </div>
+
+          {autoRedirectIn !== null ? (
+            <div className="redirect-tip">
+              <p>
+                Heading to your recording space in {Math.max(0, autoRedirectIn)}
+                s — record your partner&apos;s first real lesson while they
+                join 💌
+              </p>
+              <div className="invite-action-row">
+                <button
+                  type="button"
+                  className="copy-btn"
+                  onClick={() => setAutoRedirectIn(null)}
+                >
+                  Stay here
+                </button>
+                <button
+                  type="button"
+                  className="copy-btn primary"
+                  onClick={() => router.push("/record")}
+                >
+                  Go now →
+                </button>
+              </div>
+            </div>
+          ) : (
             <button
               type="button"
-              className="copy-btn"
-              onClick={() => navigator.clipboard.writeText(link)}
+              className="onboarding-btn"
+              onClick={() => router.push("/record")}
             >
-              Copy link
+              Record their first lesson →
             </button>
-          </div>
+          )}
           <button
             type="button"
-            className="onboarding-btn"
+            className="btn-secondary cta-secondary"
+            style={{ marginTop: 10 }}
             onClick={() => router.push("/home")}
           >
-            Go to dashboard →
+            Go to dashboard
           </button>
         </div>
       </AppShell>
     );
   }
 
-  const isJoin = mode === "join";
+  const isJoin = kind === "join";
+  const totalSteps = 2;
+  const currentStep = formStep === "name" ? 0 : 1;
   const title = isJoin ? (
     <>
       Join your <em>partner</em>
@@ -165,12 +283,27 @@ function OnboardingInner() {
     </>
   );
 
+  const canAdvanceFromName = name.trim().length > 0 && (!isJoin || inviteCode.length >= 4);
+  const canSubmit =
+    !loading &&
+    name.trim().length > 0 &&
+    Boolean(learning) &&
+    Boolean(speaks) &&
+    (!isJoin || inviteCode.length >= 4);
+
   return (
     <AppShell hideNav>
       <div className="onboarding page-pad">
-        <button type="button" className="back-link" onClick={() => setMode("choose")}>
+        <button
+          type="button"
+          className="back-link"
+          onClick={() =>
+            formStep === "languages" ? setFormStep("name") : setMode("choose")
+          }
+        >
           ← Back
         </button>
+        <ProgressDots total={totalSteps} current={currentStep} />
         <h1>{title}</h1>
         <p>
           {isJoin
@@ -178,58 +311,80 @@ function OnboardingInner() {
             : "Tell us about you — your partner can join next."}
         </p>
 
-        <input
-          className="text-input-field"
-          placeholder="Your name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
+        {formStep === "name" && (
+          <>
+            <input
+              className="text-input-field"
+              placeholder="Your name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
 
-        {isJoin && (
-          <input
-            className="text-input-field"
-            style={{ marginTop: 12 }}
-            placeholder="Invite code"
-            value={inviteCode}
-            onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-          />
+            {isJoin && (
+              <input
+                className="text-input-field"
+                style={{ marginTop: 12 }}
+                placeholder="Invite code"
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+              />
+            )}
+
+            <button
+              type="button"
+              className="onboarding-btn"
+              style={{ marginTop: 16 }}
+              disabled={!canAdvanceFromName}
+              onClick={() => setFormStep("languages")}
+            >
+              Next →
+            </button>
+          </>
         )}
 
-        <div className="section-label" style={{ marginTop: 20 }}>
-          Language I teach my partner
-        </div>
-        <LangGrid value={speaks} onChange={setSpeaks} />
+        {formStep === "languages" && (
+          <>
+            <div className="section-label" style={{ marginTop: 12 }}>
+              Language I teach my partner
+            </div>
+            <LangGrid value={speaks} onChange={setSpeaks} />
 
-        <div className="section-label" style={{ marginTop: 20 }}>
-          Language I want to learn
-        </div>
-        <LangGrid value={learning} onChange={setLearning} exclude={[speaks]} />
+            <div className="section-label" style={{ marginTop: 20 }}>
+              Language I want to learn
+            </div>
+            <LangGrid
+              value={learning}
+              onChange={setLearning}
+              exclude={[speaks]}
+            />
 
-        {!isJoin && (
-          <input
-            className="text-input-field"
-            style={{ marginTop: 16 }}
-            placeholder="Partner email (optional)"
-            value={partnerEmail}
-            onChange={(e) => setPartnerEmail(e.target.value)}
-          />
+            {!isJoin && (
+              <input
+                className="text-input-field"
+                style={{ marginTop: 16 }}
+                placeholder="Partner email (optional)"
+                value={partnerEmail}
+                onChange={(e) => setPartnerEmail(e.target.value)}
+              />
+            )}
+
+            {error && <p className="form-error">{error}</p>}
+
+            <button
+              type="button"
+              className="onboarding-btn"
+              disabled={!canSubmit}
+              onClick={isJoin ? joinCouple : createCouple}
+            >
+              {loading
+                ? "Saving…"
+                : isJoin
+                  ? "Join couple →"
+                  : "Create & get invite →"}
+            </button>
+          </>
         )}
-
-        {error && <p className="form-error">{error}</p>}
-
-        <button
-          type="button"
-          className="onboarding-btn"
-          disabled={
-            loading ||
-            !name.trim() ||
-            !learning ||
-            (isJoin && inviteCode.length < 4)
-          }
-          onClick={isJoin ? joinCouple : createCouple}
-        >
-          {loading ? "Saving…" : isJoin ? "Join couple →" : "Create & get invite →"}
-        </button>
       </div>
     </AppShell>
   );

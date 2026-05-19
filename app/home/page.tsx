@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import CoupleGuard from "../components/CoupleGuard";
 import RoleBanner from "../components/RoleBanner";
 import {
+  getLessonProgress,
   getMember,
   getPartner,
   getStreak,
@@ -52,10 +53,20 @@ function HomeContent() {
     load();
   }, [state]);
 
+  const starterLesson = useMemo(
+    () => lessons.find((l) => l.kind === "starter"),
+    [lessons],
+  );
+  const showStarterCta =
+    me &&
+    starterLesson &&
+    starterLesson.createdBy !== me.name &&
+    getLessonProgress(starterLesson.id) === 0;
+
   if (!state || !me) return null;
 
   const pendingForMe = lessons.filter(
-    (l) => l.createdBy !== me.name,
+    (l) => l.createdBy !== me.name && getLessonProgress(l.id) === 0,
   ).length;
   const code = state.session.inviteCode;
   const link = inviteUrl(code);
@@ -73,6 +84,25 @@ function HomeContent() {
         <div className="streak-pill">🔥 {getStreak()} day streak</div>
 
         <RoleBanner state={state} />
+
+        {showStarterCta && starterLesson && (
+          <div className="starter-cta">
+            <div className="starter-cta-emoji">💌</div>
+            <div className="starter-cta-body">
+              <strong>Your partner left you a first lesson</strong>
+              <p>
+                {starterLesson.createdBy} put together a tiny welcome while you
+                join — try it out.
+              </p>
+              <Link
+                href={`/practice/${starterLesson.id}`}
+                className="cta-primary"
+              >
+                Open welcome lesson →
+              </Link>
+            </div>
+          </div>
+        )}
 
         {!partner && (
           <div className="invite-box">
@@ -96,12 +126,12 @@ function HomeContent() {
           <h2>
             {partner
               ? `Send love in ${partner.learning === me.speaks ? "your" : "their"} language`
-              : "Record your first lesson"}
+              : "Record your partner's first lesson"}
           </h2>
           <p>
             {partner
-              ? `Record a short video for ${partner.name}. They'll get Duolingo-style drills from your words.`
-              : "Once your partner joins, your videos become their lessons."}
+              ? `Record a short video for ${partner.name}. They'll get Duolingo-style drills built from your actual spoken phrases.`
+              : "While they join, record a real lesson so they have something waiting beyond the auto welcome."}
           </p>
           <div className="cta-row">
             <Link href="/record" className="cta-primary">
@@ -109,7 +139,7 @@ function HomeContent() {
             </Link>
             <Link href="/lessons" className="cta-secondary">
               {pendingForMe > 0
-                ? `${pendingForMe} lesson${pendingForMe > 1 ? "s" : ""} from partner`
+                ? `${pendingForMe} new lesson${pendingForMe > 1 ? "s" : ""} for you`
                 : "View all lessons"}
             </Link>
           </div>
@@ -122,7 +152,10 @@ function HomeContent() {
             </div>
             {lessons.slice(0, 3).map((l) => (
               <div key={l.id} className="lesson-card">
-                <h3>{l.topicLabel}</h3>
+                <h3>
+                  {l.kind === "starter" ? "💌 " : ""}
+                  {l.topicLabel}
+                </h3>
                 <div className="lesson-meta">
                   From {l.createdBy} · {l.phrases.length} phrases
                 </div>
