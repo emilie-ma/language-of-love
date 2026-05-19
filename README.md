@@ -18,17 +18,19 @@ npm run build
 npm start
 ```
 
+## Live site
+
+**Production:** https://language-of-love.vercel.app
+
+Connected to GitHub: `emilie-ma/monke-dating` (auto-deploy on push).
+
 ## Deploy on Vercel
 
-1. Push this repo to GitHub (`emilie-ma/monke-dating`).
-2. In [Vercel](https://vercel.com/new), import the repository.
-3. Framework preset: **Next.js** (auto-detected).
-4. Build command: `npm run build` (default).
-5. Output directory: leave default (`.next`).
-6. (Optional) Add environment variable:
-   - `ANTHROPIC_API_KEY` — for AI language tips in chat. Without it, the app still works and shows a friendly fallback tip.
+```bash
+npx vercel deploy --prod --yes
+```
 
-No `vercel.json` is required; Vercel detects Next.js automatically.
+(Optional) Add `ANTHROPIC_API_KEY` in the Vercel project settings for AI language tips in chat.
 
 ## Environment variables
 
