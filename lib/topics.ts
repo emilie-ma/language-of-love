@@ -7,6 +7,32 @@ export interface Topic {
   promptHint?: string;
 }
 
+/** Soft tint pill colors keyed by topic id — used for the lessons inbox chips. */
+export interface TopicColor {
+  /** Pale tint background for the pill. */
+  bg: string;
+  /** Foreground text color over `bg`. */
+  fg: string;
+}
+
+const TOPIC_COLORS: Record<string, TopicColor> = {
+  daily:    { bg: "#FFF1D2", fg: "#8A5B16" },
+  day:      { bg: "#E6EEFB", fg: "#2C5DA2" },
+  flirty:   { bg: "#FDE2EC", fg: "#B53C6B" },
+  inside:   { bg: "#DDF1EC", fg: "#1F6B61" },
+  memory:   { bg: "#ECE6F9", fg: "#5E47A6" },
+  future:   { bg: "#FCE6D9", fg: "#B85C2C" },
+  travel:   { bg: "#E0F0F9", fg: "#296B98" },
+  food:     { bg: "#FCEAD2", fg: "#A35615" },
+  feelings: { bg: "#FBE2E5", fg: "#A93F50" },
+  freeform: { bg: "#EFEBE3", fg: "#5E5346" },
+  starter:  { bg: "#ECE6F9", fg: "#5E47A6" },
+};
+
+export function topicColor(id: string): TopicColor {
+  return TOPIC_COLORS[id] ?? TOPIC_COLORS.freeform;
+}
+
 export const TOPICS: readonly Topic[] = [
   {
     id: "daily",

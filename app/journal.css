@@ -1,0 +1,320 @@
+/* Journal / timeline design tokens + shared journal components.
+ * Inspired by the ABY Journal Timeline reference: warm pale gray page,
+ * type-driven hierarchy, white rounded cards with soft shadows. */
+
+:root {
+  --bg-journal: #F4F2EE;
+  --card-bg: #FFFFFF;
+  --card-shadow: 0 1px 2px rgba(20, 14, 8, 0.04),
+    0 8px 24px rgba(20, 14, 8, 0.05);
+  --card-shadow-hover: 0 2px 4px rgba(20, 14, 8, 0.06),
+    0 12px 32px rgba(20, 14, 8, 0.07);
+  --text-primary: #15110D;
+  --text-muted: #8B8378;
+  --text-faint: #B5AFA5;
+  --pill-radius: 999px;
+  --card-radius: 20px;
+}
+
+/* Journal page background — applied to the `.page` div directly. */
+.page.journal-page-bg {
+  background: var(--bg-journal);
+  min-height: 100vh;
+}
+
+/* JOURNAL HEADERS — type-driven, no subtitles */
+.journal-header {
+  padding: 28px 20px 8px;
+}
+.journal-eyebrow {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.2px;
+  margin-bottom: 2px;
+}
+.journal-title {
+  font-family: 'Inter Tight', sans-serif;
+  font-weight: 600;
+  font-size: 34px;
+  letter-spacing: -0.5px;
+  color: var(--text-primary);
+  line-height: 1.05;
+}
+.journal-date-group {
+  padding: 22px 20px 6px;
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.2px;
+}
+
+/* TIMELINE — two-col grid: timestamp rail + card */
+.journal-timeline {
+  padding: 0 14px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.journal-row {
+  display: grid;
+  grid-template-columns: 56px 1fr;
+  gap: 8px;
+  align-items: flex-start;
+}
+.journal-time {
+  padding-top: 22px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+/* JOURNAL CARD */
+.journal-card {
+  position: relative;
+  background: var(--card-bg);
+  border-radius: var(--card-radius);
+  padding: 18px 18px 16px;
+  box-shadow: var(--card-shadow);
+  cursor: pointer;
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
+  border: none;
+  text-align: left;
+  font: inherit;
+  color: var(--text-primary);
+  width: 100%;
+  display: block;
+}
+.journal-card:hover {
+  box-shadow: var(--card-shadow-hover);
+}
+.journal-card:active { transform: scale(0.99); }
+
+.journal-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+.journal-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--bg-journal);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  flex-shrink: 0;
+}
+.journal-card-head-spacer { flex: 1; }
+.journal-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--pill-radius);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.1px;
+  white-space: nowrap;
+}
+.journal-pill .pill-emoji { font-size: 12.5px; line-height: 1; }
+
+.journal-body {
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--text-primary);
+}
+.journal-body em.muted {
+  color: var(--text-muted);
+  font-style: normal;
+}
+.journal-body.placeholder {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.journal-thumbs {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+  align-items: center;
+}
+.journal-thumb {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #E9E2D6, #D9CDB9);
+  position: relative;
+  overflow: hidden;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 20px;
+}
+.journal-thumb video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.journal-thumb .thumb-play {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(0deg, rgba(0,0,0,0.18), rgba(0,0,0,0));
+  color: white;
+  text-shadow: 0 1px 4px rgba(0,0,0,0.4);
+}
+
+.journal-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.journal-status .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  flex-shrink: 0;
+}
+.journal-status.unread { color: #C44A6A; font-weight: 600; }
+.journal-status.unread .dot { background: #E85A8A; }
+.journal-status.played .dot { background: #5CC88A; }
+
+.journal-note {
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: var(--text-muted);
+  font-style: italic;
+  line-height: 1.45;
+}
+
+/* Bottom "Add for today"-style input */
+.journal-compose {
+  position: sticky;
+  bottom: 0;
+  padding: 16px 16px max(20px, env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(244, 242, 238, 0), var(--bg-journal) 30%);
+}
+.journal-compose a, .journal-compose button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: var(--card-bg);
+  border-radius: 22px;
+  padding: 18px 22px;
+  box-shadow: var(--card-shadow);
+  font-family: inherit;
+  font-size: 15.5px;
+  color: var(--text-muted);
+  text-decoration: none;
+  border: none;
+  cursor: pointer;
+}
+.journal-compose .compose-plus {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--text-primary);
+  color: white;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 18px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.journal-empty {
+  margin: 32px 20px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* Floating top-right invite chip (only when partner hasn't joined) */
+.invite-chip {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--card-bg);
+  border-radius: var(--pill-radius);
+  padding: 6px 10px 6px 12px;
+  box-shadow: var(--card-shadow);
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.invite-chip code {
+  font-family: 'Inter Tight', sans-serif;
+  font-weight: 700;
+  letter-spacing: 1.6px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+}
+.invite-chip button {
+  appearance: none;
+  border: none;
+  background: var(--bg-journal);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.invite-chip button:hover { background: #EAE5DA; }
+
+/* Tiny streak chip (top-left) */
+.streak-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--card-bg);
+  padding: 5px 11px;
+  border-radius: var(--pill-radius);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 14px 20px 0;
+  box-shadow: var(--card-shadow);
+}
+
+/* Single primary CTA — minimalist version */
+.cta-line {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 18px 20px 0;
+  padding: 16px 18px;
+  background: var(--text-primary);
+  color: white;
+  border-radius: 18px;
+  font-size: 15px;
+  font-weight: 600;
+  text-decoration: none;
+  box-shadow: 0 8px 24px rgba(20, 14, 8, 0.18);
+}
+.cta-line:hover { opacity: 0.95; }

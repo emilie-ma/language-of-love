@@ -2,6 +2,7 @@
 
 import "../language-exchange.css";
 import "../couple.css";
+import "../journal.css";
 import BottomNav from "./BottomNav";
 
 export default function AppShell({

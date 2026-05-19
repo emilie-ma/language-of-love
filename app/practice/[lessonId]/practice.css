@@ -5,9 +5,9 @@
   inset: 0;
   display: flex;
   flex-direction: column;
-  background: var(--warm-bg);
+  background: var(--bg-journal, var(--warm-bg));
   font-family: 'Inter Tight', sans-serif;
-  color: var(--text-dark);
+  color: var(--text-primary, var(--text-dark));
   overflow: hidden;
 }
 
@@ -103,13 +103,14 @@
 }
 .prac-phrase-bubble {
   background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 16px;
+  border: none;
+  border-radius: var(--card-radius, 16px);
   padding: 18px 18px;
   font-size: 20px;
   font-weight: 600;
   line-height: 1.4;
   margin-bottom: 14px;
+  box-shadow: var(--card-shadow, 0 1px 2px rgba(20, 14, 8, 0.04));
 }
 
 /* Listen options */
@@ -250,11 +251,12 @@
   bottom: 0;
   padding: 14px 20px max(14px, env(safe-area-inset-bottom));
   background: var(--card-bg);
-  border-top: 1px solid var(--border);
+  border-top: none;
+  box-shadow: 0 -4px 24px rgba(20, 14, 8, 0.05);
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: background 0.25s, border-color 0.25s;
+  transition: background 0.25s;
 }
 @media (min-width: 720px) {
   .prac-footer {

@@ -52,14 +52,17 @@ Open [http://localhost:3000](http://localhost:3000).
 ### Two-browser test plan
 
 1. Window A (incognito Chrome): complete onboarding as "Starting" (name + languages). Native share opens / copy the invite link.
-2. After 5s you're redirected to `/record`. **Confirm the camera opens immediately** (allow permission). Pick a topic from the bottom strip; confirm cues appear on the teleprompter card. Try swiping left on the cue card; try "Write your own".
-3. Tap the big circle to record (≤45s) — confirm the red dot becomes a square and the countdown ring fills. Speak a few phrases. Tap again to stop.
-4. Confirm the review sheet appears over the blurred camera, with inline playback, a note textarea, **Re-record**, and **Send**. Tap Send.
-5. Window B (different incognito): paste the invite link → join → land on `/home`. The starter `💌` lesson should be highlighted.
-6. Open Lessons; see Window A's video lesson; tap Practice.
-7. On the build-the-sentence drill, **drag** a word from the bank into the answer box (pointer down + drag). Drag a placed word back to the bank. Tap a chip as a fallback; confirm both gestures work. Hit CHECK; confirm the footer slides up green (correct) or red (wrong) with a CONTINUE button.
-8. On any drill with audio, tap the tiny 🔊 icon in the top bar — confirm the saved video scrubs to the segment and pauses at the end.
-9. Finish the lesson; confirm the end screen lists every phrase with its translation into the partner's native language (graceful "(ask your partner for the translation 💌)" without `ANTHROPIC_API_KEY`).
+2. After 5s you're redirected to `/record`. **Confirm the camera opens immediately** (allow permission). The default mode is Freeform — just camera, a tiny placeholder cue ("Say anything you want them to learn"), the record button, and a small `✨ Inspo` chip in the top-right.
+3. Tap `✨ Inspo`; pick a topic from the sheet (or hit "Write your own" → paste cues). Confirm cues appear as plain left-aligned text on the camera (no card, max 2 lines).
+4. **Quick tap** the record button — confirm it starts recording, the red dot becomes a square, the countdown ring fills (≤45s). Tap again to stop.
+5. **Press-and-hold** the record button — recording starts immediately and continues while you hold; release to stop and review.
+6. **Press, hold, then drag the button sideways** past ~40px — confirm it locks: button morphs to a smaller floating stop indicator that you can release safely. Tap the stop indicator to end.
+7. Confirm the review sheet appears over the blurred camera, with inline playback, a note textarea, **Re-record**, and **Send**. Tap Send → lands on the journal-style `/lessons` page.
+8. Window B (different incognito): paste the invite link → join → land on `/home`. Confirm the floating invite chip is **gone** in Window A once Window B has joined. Confirm the home page is a calm journal layout (no big "Couple status" card).
+9. On `/lessons`, confirm: warm pale-gray background, small "Lessons" label + big "Today" heading, white rounded cards with a topic pill (`✨ Freeform`, etc.) in the top-right of each card, timestamps floated to the LEFT of each card, and a "Send a lesson" pill at the bottom.
+10. Tap a partner lesson → practice it. On the build-the-sentence drill, **drag** a word from the bank into the answer box and back. Confirm the CHECK footer slides up green/red as before.
+11. On any drill with audio, tap the tiny 🔊 icon in the top bar — confirm the saved video scrubs to the segment and pauses at the end.
+12. Finish the lesson; confirm the end screen lists every phrase with its translation into the partner's native language (graceful "(ask your partner for the translation 💌)" without `ANTHROPIC_API_KEY`).
 
 ## Build
 
@@ -74,9 +77,9 @@ npm start
 |-------|---------|
 | `/` | Couple onboarding (with progress dots & native share) |
 | `/join?code=…` | Redirects to join flow |
-| `/home` | Dashboard, invite, streak, starter CTA, "Open the camera" CTA |
-| `/record` | Camera-first recorder with teleprompter cues + topic strip |
-| `/lessons` | Inbox & playback (highlights the starter lesson) |
+| `/home` | Minimalist journal-style landing: tiny streak chip, floating invite chip (only when partner hasn't joined), "Send a lesson" CTA, recent timeline |
+| `/record` | Camera-first recorder with minimal text-only cues, `✨ Inspo` sheet, Snapchat-style tap / hold / drag-to-lock record button |
+| `/lessons` | Journal/timeline inbox grouped by day (Today / Yesterday / earlier), white cards with topic pills + video thumbnails, "Send a lesson" pill at the bottom |
 | `/practice/[lessonId]` | Duolingo-style drills + audio-slice playback + end-screen translations |
 
 ### API

@@ -14,8 +14,6 @@ import { useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
   useEffect,
-  useMemo,
-  useRef,
   useState,
 } from "react";
 import CoupleGuard from "../components/CoupleGuard";
@@ -24,32 +22,26 @@ import {
   type RecordedPayload,
   useCameraRecording,
 } from "@/lib/use-camera-recording";
+import { useRecordButton } from "@/lib/use-record-button";
 import {
   getMember,
   getPartner,
   mergeLessons,
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
-import { TOPICS, type TopicId, topicById } from "@/lib/topics";
-import { langFlag, langName } from "@/lib/languages";
+import { TOPICS, type TopicId } from "@/lib/topics";
+import { langName } from "@/lib/languages";
 
-/** Topic order shown in the bottom strip — Freeform first, then the warmer ones. */
-const TOPIC_STRIP_ORDER: string[] = [
-  "freeform",
-  "inside",
-  "day",
-  "flirty",
-  "future",
-  "memory",
-  "daily",
-  "feelings",
-  "travel",
-  "food",
-];
-
-const STRIP_TOPICS = TOPIC_STRIP_ORDER.map((id) => topicById(id)).filter(
-  (t): t is NonNullable<ReturnType<typeof topicById>> => Boolean(t),
-);
+/** Truncate a cue to at most two visual lines by char count.
+ *  Falls back to ellipsis when the text would overflow. */
+function clampTwoLines(text: string, perLine = 42): string {
+  if (!text) return text;
+  // Quick char-based estimate; CSS line-clamp does the actual rendering, but
+  // we still cap raw length to keep AI-generated cues sane.
+  const max = perLine * 2;
+  if (text.length <= max) return text;
+  return text.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
+}
 
 function RecordContent() {
   const router = useRouter();
@@ -81,24 +73,23 @@ function RecordContent() {
   const [cueTranslations, setCueTranslations] = useState<string[]>([]);
   const [cueIndex, setCueIndex] = useState(0);
   const [cuesLoading, setCuesLoading] = useState(false);
-  const [customSheetOpen, setCustomSheetOpen] = useState(false);
+  const [inspoOpen, setInspoOpen] = useState(false);
+  const [inspoTab, setInspoTab] = useState<"topics" | "custom">("topics");
   const [customText, setCustomText] = useState("");
   const [notes, setNotes] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cuesError, setCuesError] = useState<string | null>(null);
 
-  // Immediately ask for camera the moment we mount.
   useEffect(() => {
     requestCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const currentTopic = useMemo(() => topicById(topic), [topic]);
   const isFreeform = topic === "freeform";
 
-  // Reset cues when topic changes. Freeform stays empty until user taps
-  // "Need inspiration?" or "Write your own".
+  // Fetch cues when topic changes (skip Freeform — it stays empty until user
+  // opens the Inspo sheet to pull ideas or write their own).
   useEffect(() => {
     setCueIndex(0);
     setCueTranslations([]);
@@ -138,8 +129,6 @@ function RecordContent() {
     };
   }, [topic, isFreeform, me, partner?.name]);
 
-  // Translate cues into the recorder's `learning` language for the hint line
-  // under each cue. Best-effort; falls back to no hint.
   useEffect(() => {
     if (!cues.length || !me) {
       setCueTranslations([]);
@@ -197,6 +186,7 @@ function RecordContent() {
       const lines: string[] = Array.isArray(data.lines) ? data.lines : [];
       setCues(lines.slice(0, 3));
       setCueIndex(0);
+      setInspoOpen(false);
     } catch {
       setCuesError("Couldn't load ideas.");
     } finally {
@@ -210,40 +200,27 @@ function RecordContent() {
       .map((s) => s.trim())
       .filter(Boolean);
     if (lines.length === 0) {
-      setCustomSheetOpen(false);
+      setInspoOpen(false);
       return;
     }
     setCues(lines);
     setCueIndex(0);
-    setCustomSheetOpen(false);
+    setInspoOpen(false);
   };
 
-  // Swipe-left advance on the cue card.
-  const cueCardRef = useRef<HTMLDivElement | null>(null);
-  const swipeStart = useRef<{ x: number; y: number } | null>(null);
-  const onCuePointerDown = (e: React.PointerEvent) => {
-    swipeStart.current = { x: e.clientX, y: e.clientY };
-  };
-  const onCuePointerUp = (e: React.PointerEvent) => {
-    const start = swipeStart.current;
-    swipeStart.current = null;
-    if (!start) return;
-    const dx = e.clientX - start.x;
-    const dy = e.clientY - start.y;
-    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-      if (dx < 0 && cueIndex < cues.length - 1) setCueIndex(cueIndex + 1);
-      if (dx > 0 && cueIndex > 0) setCueIndex(cueIndex - 1);
-    }
+  const pickTopicFromSheet = (id: TopicId) => {
+    setTopic(id);
+    setInspoOpen(false);
   };
 
-  const handleRecordTap = () => {
-    if (!me) return;
-    if (status === "recording") {
-      stopRecording();
-    } else if (status === "ready") {
-      startRecording(me.speaks);
-    }
-  };
+  const recording = status === "recording";
+
+  const recordBtn = useRecordButton({
+    isRecording: recording,
+    canStart: status === "ready" && Boolean(me),
+    onStart: () => me && startRecording(me.speaks),
+    onStop: () => stopRecording(),
+  });
 
   const submitLesson = async (payload: RecordedPayload) => {
     if (!state || !me) return;
@@ -283,7 +260,6 @@ function RecordContent() {
 
   if (!state || !me) return null;
 
-  const recording = status === "recording";
   const reviewing = status === "review";
   const denied = status === "denied";
   const isRequesting = status === "requesting" || status === "idle";
@@ -294,8 +270,13 @@ function RecordContent() {
   const ringCircumference = 2 * Math.PI * 36;
   const ringOffset = ringCircumference * (1 - progress);
 
-  const cue = cues[cueIndex];
-  const cueHint = cueTranslations[cueIndex];
+  const rawCue = cues[cueIndex];
+  const cue = rawCue ? clampTwoLines(rawCue) : "";
+  const rawHint = cueTranslations[cueIndex];
+  const cueHint = rawHint ? clampTwoLines(rawHint) : "";
+
+  const showPlaceholderCue = isFreeform && cues.length === 0;
+  const isLocked = recordBtn.mode === "locked";
 
   return (
     <div className="cam-page">
@@ -308,7 +289,7 @@ function RecordContent() {
         autoPlay
       />
 
-      {/* Top bar */}
+      {/* Top bar — back chevron + partner name only */}
       <div className="cam-top">
         <button
           type="button"
@@ -320,10 +301,7 @@ function RecordContent() {
         </button>
         <div className="cam-title">
           <span className="cam-title-main">
-            Recording for <em>{partner?.name ?? "partner"}</em>
-          </span>
-          <span className="cam-lang-pill">
-            {langFlag(me.speaks)} → {langFlag(me.learning)}
+            for <em>{partner?.name ?? "your partner"}</em>
           </span>
         </div>
         <span aria-hidden className="cam-top-spacer" />
@@ -373,106 +351,112 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Teleprompter cue overlay — only when NOT reviewing */}
+      {/* Minimal cue overlay — text only, left-aligned, max 2 lines */}
       {!reviewing && !denied && (
-        <div className="cam-cue-wrap">
+        <div className="cam-cue-bare">
           {cuesLoading ? (
-            <div className="cam-cue cam-cue-loading">Finding cue ideas…</div>
-          ) : isFreeform && cues.length === 0 ? (
-            <div className="cam-cue cam-cue-freeform">
-              <div className="cam-cue-main">
-                Speak freely — say anything you want them to learn 💌
-              </div>
-              <div className="cam-cue-row">
-                <button
-                  type="button"
-                  className="cam-cue-action"
-                  onClick={fetchFreeformInspiration}
-                >
-                  Need inspiration?
-                </button>
-                <button
-                  type="button"
-                  className="cam-cue-action"
-                  onClick={() => setCustomSheetOpen(true)}
-                >
-                  Write your own
-                </button>
-              </div>
+            <div className="cam-cue-bare-loading">Finding cue ideas…</div>
+          ) : showPlaceholderCue ? (
+            <div className="cam-cue-bare-main">
+              Say anything you want them to learn
             </div>
           ) : cue ? (
-            <div
-              ref={cueCardRef}
-              className="cam-cue"
-              onPointerDown={onCuePointerDown}
-              onPointerUp={onCuePointerUp}
-            >
-              <div className="cam-cue-counter">
-                {cueIndex + 1} / {cues.length}
-              </div>
-              <div className="cam-cue-main">{cue}</div>
+            <>
+              <div className="cam-cue-bare-main">{cue}</div>
               {cueHint && cueHint !== cue && (
-                <div className="cam-cue-hint">{cueHint}</div>
+                <div className="cam-cue-bare-hint">{cueHint}</div>
               )}
-              <div className="cam-cue-row">
-                <button
-                  type="button"
-                  className="cam-cue-chev"
-                  disabled={cueIndex === 0}
-                  onClick={() => setCueIndex(Math.max(0, cueIndex - 1))}
-                  aria-label="Previous cue"
-                >
-                  ‹
-                </button>
-                <button
-                  type="button"
-                  className="cam-cue-action small"
-                  onClick={() => setCustomSheetOpen(true)}
-                >
-                  Write your own
-                </button>
-                <button
-                  type="button"
-                  className="cam-cue-chev"
-                  disabled={cueIndex >= cues.length - 1}
-                  onClick={() =>
-                    setCueIndex(Math.min(cues.length - 1, cueIndex + 1))
-                  }
-                  aria-label="Next cue"
-                >
-                  ›
-                </button>
-              </div>
-            </div>
+            </>
           ) : null}
           {cuesError && <div className="cam-cue-error">{cuesError}</div>}
         </div>
       )}
 
-      {/* Bottom dock: topic strip + record button */}
-      {!reviewing && !denied && (
-        <div className="cam-bottom">
-          <div className="cam-topic-strip" role="tablist">
-            {STRIP_TOPICS.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={topic === t.id}
-                className={`cam-topic-pill ${topic === t.id ? "active" : ""}`}
-                onClick={() => setTopic(t.id as TopicId)}
-              >
-                <span aria-hidden>{t.emoji}</span> {t.label}
-              </button>
-            ))}
-          </div>
+      {/* Cue paginator chevrons (only visible when we have cues) */}
+      {!reviewing && !denied && cues.length > 1 && (
+        <div className="cam-cue-nav">
+          <button
+            type="button"
+            className="cam-cue-chev"
+            disabled={cueIndex === 0}
+            onClick={() => setCueIndex(Math.max(0, cueIndex - 1))}
+            aria-label="Previous cue"
+          >
+            ‹
+          </button>
+          <span className="cam-cue-counter">
+            {cueIndex + 1} / {cues.length}
+          </span>
+          <button
+            type="button"
+            className="cam-cue-chev"
+            disabled={cueIndex >= cues.length - 1}
+            onClick={() =>
+              setCueIndex(Math.min(cues.length - 1, cueIndex + 1))
+            }
+            aria-label="Next cue"
+          >
+            ›
+          </button>
+        </div>
+      )}
 
-          <div className="cam-record-row">
-            <div aria-hidden className="cam-record-side" />
+      {/* Top-right Inspo button (small, unobtrusive) */}
+      {!reviewing && !denied && !recording && (
+        <button
+          type="button"
+          className="cam-inspo-btn"
+          onClick={() => {
+            setInspoTab("topics");
+            setInspoOpen(true);
+          }}
+          aria-label="Inspiration"
+        >
+          ✨ Inspo
+        </button>
+      )}
+
+      {/* Bottom dock: just the record button + (locked) stop indicator */}
+      {!reviewing && !denied && (
+        <div className="cam-bottom-min">
+          {recording && (
+            <div className="cam-time-pill">
+              {Math.max(0, MAX_RECORDING_SECONDS - seconds)}s
+            </div>
+          )}
+
+          {isLocked ? (
             <button
               type="button"
-              className={`cam-record-btn ${recording ? "recording" : ""}`}
-              onClick={handleRecordTap}
+              className="cam-locked-stop"
+              onClick={recordBtn.stopLocked}
+              aria-label="Stop recording"
+            >
+              <svg viewBox="0 0 80 80" className="cam-record-ring">
+                <circle cx="40" cy="40" r="36" className="ring-bg" />
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="36"
+                  className="ring-fg"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <span className="cam-locked-square" aria-hidden />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={`cam-record-btn ${recording ? "recording" : ""} ${
+                recordBtn.mode === "held" ? "held" : ""
+              }`}
+              {...recordBtn.buttonHandlers}
+              style={{
+                transform: `translate(${recordBtn.dragOffset.x}px, ${recordBtn.dragOffset.y}px)${
+                  recordBtn.mode === "held" ? " scale(1.08)" : ""
+                }`,
+              }}
               disabled={status !== "ready" && status !== "recording"}
               aria-label={recording ? "Stop recording" : "Start recording"}
             >
@@ -492,19 +476,11 @@ function RecordContent() {
                 aria-hidden
               />
             </button>
-            <div className="cam-record-side">
-              {recording && (
-                <span className="cam-time-pill">
-                  {Math.max(0, MAX_RECORDING_SECONDS - seconds)}s
-                </span>
-              )}
-              {!recording && currentTopic && (
-                <span className="cam-topic-recap">
-                  {currentTopic.emoji} {currentTopic.label}
-                </span>
-              )}
-            </div>
-          </div>
+          )}
+
+          {recording && recordBtn.mode === "held" && (
+            <div className="cam-lock-hint">Drag to lock →</div>
+          )}
 
           {recording &&
             liveTranscript.length === 0 &&
@@ -517,40 +493,96 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Custom cue sheet */}
-      {customSheetOpen && (
-        <div className="cam-sheet" role="dialog">
+      {/* Inspo bottom sheet — topics + custom cue editor */}
+      {inspoOpen && (
+        <div
+          className="cam-sheet"
+          role="dialog"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspoOpen(false);
+          }}
+        >
           <div className="cam-sheet-card">
-            <h3>Write your own cues</h3>
-            <p>One line per cue. They&apos;ll show up as teleprompter cards.</p>
-            <textarea
-              className="freeform-textarea"
-              rows={6}
-              placeholder={`I miss your face right now…\nThe coffee was awful today\nTell me something good`}
-              value={customText}
-              onChange={(e) => setCustomText(e.target.value)}
-            />
-            <div className="cam-sheet-actions">
+            <div className="cam-sheet-tabs">
               <button
                 type="button"
-                className="cam-secondary"
-                onClick={() => setCustomSheetOpen(false)}
+                className={`sheet-tab ${inspoTab === "topics" ? "active" : ""}`}
+                onClick={() => setInspoTab("topics")}
               >
-                Cancel
+                Topics
               </button>
               <button
                 type="button"
-                className="onboarding-btn"
-                onClick={applyCustomCues}
+                className={`sheet-tab ${inspoTab === "custom" ? "active" : ""}`}
+                onClick={() => setInspoTab("custom")}
               >
-                Use cues
+                Write your own
               </button>
             </div>
+
+            {inspoTab === "topics" && (
+              <div className="sheet-topics">
+                {TOPICS.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`sheet-topic ${topic === t.id ? "active" : ""}`}
+                    onClick={() => pickTopicFromSheet(t.id as TopicId)}
+                  >
+                    <span className="emoji" aria-hidden>
+                      {t.emoji}
+                    </span>
+                    <span className="label">{t.label}</span>
+                  </button>
+                ))}
+                {isFreeform && (
+                  <button
+                    type="button"
+                    className="sheet-inspire"
+                    onClick={fetchFreeformInspiration}
+                  >
+                    ✨ Pull a few starter ideas
+                  </button>
+                )}
+              </div>
+            )}
+
+            {inspoTab === "custom" && (
+              <div className="sheet-custom">
+                <p>
+                  One line per cue — they&apos;ll show up on screen while you
+                  record.
+                </p>
+                <textarea
+                  className="freeform-textarea"
+                  rows={6}
+                  placeholder={`I miss your face right now\nThe coffee was awful today\nTell me something good`}
+                  value={customText}
+                  onChange={(e) => setCustomText(e.target.value)}
+                />
+                <div className="cam-sheet-actions">
+                  <button
+                    type="button"
+                    className="cam-secondary"
+                    onClick={() => setInspoOpen(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="onboarding-btn"
+                    onClick={applyCustomCues}
+                  >
+                    Use cues
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* Review sheet — over blurred camera */}
+      {/* Review sheet */}
       {reviewing && recorded && (
         <div className="cam-review">
           <div className="cam-review-card">
@@ -575,7 +607,7 @@ function RecordContent() {
             <textarea
               className="freeform-textarea"
               rows={2}
-              placeholder="Optional note for your partner 💌"
+              placeholder="Optional note for your partner"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
             />
@@ -595,9 +627,7 @@ function RecordContent() {
                 onClick={() => recorded && submitLesson(recorded)}
                 disabled={submitting || !recorded}
               >
-                {submitting
-                  ? "Sending…"
-                  : `Send to ${partner?.name ?? "partner"} 💌`}
+                {submitting ? "Sending…" : "Send"}
               </button>
             </div>
           </div>

@@ -1,70 +1,83 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import CoupleGuard from "../components/CoupleGuard";
+import { JournalCard, JournalRow } from "../components/JournalCard";
 import {
+  getLessonProgress,
   getMember,
+  getPartner,
   mergeLessons,
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import type { Lesson } from "@/lib/types";
 
-function LessonCard({
-  lesson,
-  fromPartner,
-  playing,
-  onTogglePlay,
-}: {
-  lesson: Lesson;
-  fromPartner: boolean;
-  playing: boolean;
-  onTogglePlay: () => void;
-}) {
-  const isStarter = lesson.kind === "starter";
-  return (
-    <div className={`lesson-card ${isStarter ? "starter" : ""}`}>
-      <h3>
-        {isStarter ? "💌 " : ""}
-        {lesson.topicLabel} {lesson.topic === "freeform" ? "✨" : ""}
-      </h3>
-      <div className="lesson-meta">
-        {isStarter
-          ? "Auto-sent when your space was created"
-          : `${new Date(lesson.createdAt).toLocaleDateString()} · ${lesson.phrases.length} practice phrases`}
-      </div>
-      {lesson.notes && <p className="lesson-note">“{lesson.notes}”</p>}
-      {playing && lesson.videoDataUrl && (
-        <video
-          src={lesson.videoDataUrl}
-          controls
-          className="video-preview"
-          style={{ marginTop: 12, borderRadius: 12 }}
-        />
-      )}
-      <div className="lesson-actions">
-        {lesson.videoDataUrl && (
-          <button type="button" className="btn-watch" onClick={onTogglePlay}>
-            {playing ? "Hide" : "Play video"}
-          </button>
-        )}
-        {fromPartner && (
-          <Link href={`/practice/${lesson.id}`} className="btn-practice">
-            {isStarter ? "Try the welcome drills" : "Practice drills"}
-          </Link>
-        )}
-      </div>
-    </div>
-  );
+interface Group {
+  label: string;
+  sortKey: number;
+  items: Lesson[];
+}
+
+function startOfDay(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  return x;
+}
+
+function groupByDay(lessons: Lesson[]): Group[] {
+  const today = startOfDay(new Date());
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+
+  const map = new Map<string, Group>();
+  for (const l of lessons) {
+    const d = startOfDay(new Date(l.createdAt));
+    let label: string;
+    if (d.getTime() === today.getTime()) label = "Today";
+    else if (d.getTime() === yesterday.getTime()) label = "Yesterday";
+    else
+      label = d.toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "short",
+        day: "numeric",
+      });
+    const existing = map.get(label);
+    if (existing) existing.items.push(l);
+    else map.set(label, { label, sortKey: d.getTime(), items: [l] });
+  }
+  // Items inside each group are already sorted desc by mergeLessons.
+  return [...map.values()].sort((a, b) => b.sortKey - a.sortKey);
+}
+
+function statusForLesson(
+  lesson: Lesson,
+  fromPartner: boolean,
+  partnerName: string | undefined,
+) {
+  if (fromPartner) {
+    const progress = getLessonProgress(lesson.id);
+    if (progress > 0) {
+      return { kind: "played" as const, label: "Practiced" };
+    }
+    return {
+      kind: "new" as const,
+      label: lesson.kind === "starter" ? "New welcome lesson" : "New · tap to practice",
+    };
+  }
+  return {
+    kind: "waiting" as const,
+    label: `Waiting for ${partnerName ?? "your partner"}`,
+  };
 }
 
 function LessonsContent() {
   const { state } = useCouple();
   const [lessons, setLessons] = useState<Lesson[]>([]);
-  const [playing, setPlaying] = useState<string | null>(null);
 
   const me = state ? getMember(state) : null;
+  const partner = state ? getPartner(state) : null;
 
   useEffect(() => {
     if (!state) return;
@@ -82,65 +95,57 @@ function LessonsContent() {
     load();
   }, [state]);
 
-  if (!state || !me) return null;
+  const groups = useMemo(() => groupByDay(lessons), [lessons]);
+  const firstGroupLabel = groups[0]?.label ?? "Today";
 
-  const fromPartner = lessons.filter((l) => l.createdBy !== me.name);
-  const fromMe = lessons.filter((l) => l.createdBy === me.name);
+  if (!state || !me) return null;
 
   return (
     <AppShell>
-      <div className="page page-pad">
-        <div className="discover-header">
-          <h1>
-            Your <em>lessons</em>
-          </h1>
-          <p>Bite-sized videos from your partner</p>
+      <div className="page page-pad journal-page-bg">
+        <div className="journal-header">
+          <div className="journal-eyebrow">Lessons</div>
+          <h1 className="journal-title">{firstGroupLabel}</h1>
         </div>
 
-        {fromPartner.length === 0 && fromMe.length === 0 && (
-          <p className="empty-state">
-            No lessons yet. Ask your partner to record one, or send the first
-            yourself!
+        {lessons.length === 0 ? (
+          <p className="journal-empty">
+            Nothing here yet — record a tiny clip and it&apos;ll land here for
+            {partner ? ` ${partner.name}` : " your partner"}.
           </p>
+        ) : (
+          groups.map((group, gi) => (
+            <section key={group.label}>
+              {gi > 0 && (
+                <h2 className="journal-date-group">{group.label}</h2>
+              )}
+              <div className="journal-timeline">
+                {group.items.map((l) => {
+                  const fromPartner = l.createdBy !== me.name;
+                  const status = statusForLesson(
+                    l,
+                    fromPartner,
+                    partner?.name,
+                  );
+                  return (
+                    <JournalRow key={l.id} lesson={l}>
+                      <JournalCard lesson={l} status={status} />
+                    </JournalRow>
+                  );
+                })}
+              </div>
+            </section>
+          ))
         )}
 
-        {fromPartner.length > 0 && (
-          <>
-            <div className="section-label" style={{ padding: "8px 20px" }}>
-              From partner
-            </div>
-            {fromPartner.map((l) => (
-              <LessonCard
-                key={l.id}
-                lesson={l}
-                fromPartner
-                playing={playing === l.id}
-                onTogglePlay={() =>
-                  setPlaying(playing === l.id ? null : l.id)
-                }
-              />
-            ))}
-          </>
-        )}
-
-        {fromMe.length > 0 && (
-          <>
-            <div className="section-label" style={{ padding: "8px 20px" }}>
-              You sent
-            </div>
-            {fromMe.map((l) => (
-              <LessonCard
-                key={l.id}
-                lesson={l}
-                fromPartner={false}
-                playing={playing === l.id}
-                onTogglePlay={() =>
-                  setPlaying(playing === l.id ? null : l.id)
-                }
-              />
-            ))}
-          </>
-        )}
+        <div className="journal-compose">
+          <Link href="/record">
+            <span className="compose-plus" aria-hidden>
+              +
+            </span>
+            <span>Send a lesson</span>
+          </Link>
+        </div>
       </div>
     </AppShell>
   );
