@@ -1,0 +1,30 @@
+"use client";
+
+import { LANGUAGES } from "@/lib/languages";
+
+export default function LangGrid({
+  value,
+  onChange,
+  exclude = [],
+}: {
+  value: string;
+  onChange: (code: string) => void;
+  exclude?: string[];
+}) {
+  const options = LANGUAGES.filter((l) => !exclude.includes(l.code));
+  return (
+    <div className="onboarding-langs lang-grid-compact">
+      {options.map((l) => (
+        <button
+          key={l.code}
+          type="button"
+          className={`lang-pick-btn ${value === l.code ? "selected" : ""}`}
+          onClick={() => onChange(l.code)}
+        >
+          <span>{l.flag}</span>
+          {l.name}
+        </button>
+      ))}
+    </div>
+  );
+}

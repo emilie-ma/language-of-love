@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Monke Dating — Language Exchange",
+  title: "Language of Love — Learn Together",
   description:
-    "Connect with language partners, practice conversation, and grow together.",
+    "Couples record bite-sized language lessons for each other and practice with personalized drills.",
 };
 
 export default function RootLayout({

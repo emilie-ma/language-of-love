@@ -1,0 +1,89 @@
+"use client";
+
+import type { CoupleSession, Lesson, UserCoupleState } from "./types";
+
+const SESSION_KEY = "lol_couple_session";
+const MEMBER_KEY = "lol_member_id";
+const LESSONS_PREFIX = "lol_lessons_";
+const STREAK_KEY = "lol_streak";
+const PROGRESS_PREFIX = "lol_progress_";
+
+export function getStoredCouple(): UserCoupleState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    const memberId = localStorage.getItem(MEMBER_KEY);
+    if (!raw || !memberId) return null;
+    const session = JSON.parse(raw) as CoupleSession;
+    return { memberId, session };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCoupleLocal(state: UserCoupleState): void {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(state.session));
+  localStorage.setItem(MEMBER_KEY, state.memberId);
+}
+
+export function clearCoupleLocal(): void {
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(MEMBER_KEY);
+}
+
+export function getMember(state: UserCoupleState) {
+  return state.session.members.find((m) => m.id === state.memberId);
+}
+
+export function getPartner(state: UserCoupleState) {
+  return state.session.members.find((m) => m.id !== state.memberId);
+}
+
+export function cacheLessons(coupleId: string, lessons: Lesson[]): void {
+  localStorage.setItem(`${LESSONS_PREFIX}${coupleId}`, JSON.stringify(lessons));
+}
+
+export function getCachedLessons(coupleId: string): Lesson[] {
+  try {
+    const raw = localStorage.getItem(`${LESSONS_PREFIX}${coupleId}`);
+    return raw ? (JSON.parse(raw) as Lesson[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function mergeLessons(coupleId: string, incoming: Lesson[]): Lesson[] {
+  const cached = getCachedLessons(coupleId);
+  const map = new Map<string, Lesson>();
+  for (const l of [...cached, ...incoming]) map.set(l.id, l);
+  const merged = [...map.values()].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+  );
+  cacheLessons(coupleId, merged);
+  return merged;
+}
+
+export function getStreak(): number {
+  const n = localStorage.getItem(STREAK_KEY);
+  return n ? parseInt(n, 10) : 0;
+}
+
+export function bumpStreak(): number {
+  const next = getStreak() + 1;
+  localStorage.setItem(STREAK_KEY, String(next));
+  return next;
+}
+
+export function getLessonProgress(lessonId: string): number {
+  const raw = localStorage.getItem(`${PROGRESS_PREFIX}${lessonId}`);
+  return raw ? parseInt(raw, 10) : 0;
+}
+
+export function setLessonProgress(lessonId: string, step: number): void {
+  localStorage.setItem(`${PROGRESS_PREFIX}${lessonId}`, String(step));
+}
+
+export function inviteUrl(code: string): string {
+  if (typeof window === "undefined") return `/join?code=${code}`;
+  return `${window.location.origin}/join?code=${code}`;
+}
