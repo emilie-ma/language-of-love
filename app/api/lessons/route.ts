@@ -1,6 +1,16 @@
 import { NextResponse } from "next/server";
-import type { CoupleRole, Lesson, TranscriptSegment } from "@/lib/types";
-import { extractPhrases, extractPhrasesFromTranscript } from "@/lib/phrases";
+import type {
+  CoupleRole,
+  Lesson,
+  PhraseEntry,
+  PhraseSource,
+  TranscriptSegment,
+} from "@/lib/types";
+import {
+  buildPhraseEntriesFromTranscript,
+  extractPhrases,
+  phrasesFromCues,
+} from "@/lib/phrases";
 import { topicLabel } from "@/lib/topics";
 import {
   generateId,
@@ -25,6 +35,7 @@ export async function POST(request: Request) {
     coupleId,
     topic,
     script,
+    cues,
     videoDataUrl,
     transcript,
     durationMs,
@@ -37,6 +48,7 @@ export async function POST(request: Request) {
     coupleId: string;
     topic: string;
     script: string[];
+    cues?: string[];
     videoDataUrl?: string;
     transcript?: TranscriptSegment[];
     durationMs?: number;
@@ -52,20 +64,40 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Couple not found" }, { status: 404 });
   }
 
-  // Prefer phrases derived from the *actual recording* when we have a transcript.
-  let phrases: string[];
+  // Recording → practice pipeline:
+  //   1. transcript (cleaned + merged + split + deduped) when available
+  //   2. else cues that were on screen
+  //   3. else fall back to whatever script lines we have
+  let phraseEntries: PhraseEntry[] = [];
+  let phraseSource: PhraseSource = "script";
   let cleanedTranscript: TranscriptSegment[] | undefined;
+
   if (transcript && transcript.length > 0) {
-    const extracted = extractPhrasesFromTranscript(transcript);
-    phrases = extracted.phrases.length
-      ? extracted.phrases
-      : extractPhrases(script ?? []);
-    cleanedTranscript = extracted.segments.length
-      ? extracted.segments
-      : transcript;
-  } else {
-    phrases = extractPhrases(script ?? []);
+    phraseEntries = buildPhraseEntriesFromTranscript(transcript, cues);
+    if (phraseEntries.length) {
+      phraseSource = "transcript";
+      cleanedTranscript = phraseEntries
+        .filter((p) => p.startMs != null && p.endMs != null)
+        .map((p) => ({
+          text: p.text,
+          startMs: p.startMs!,
+          endMs: p.endMs!,
+        }));
+    }
   }
+
+  if (!phraseEntries.length && cues && cues.length) {
+    phraseEntries = phrasesFromCues(cues);
+    if (phraseEntries.length) phraseSource = "cues";
+  }
+
+  if (!phraseEntries.length) {
+    const fromScript = extractPhrases(script ?? []);
+    phraseEntries = fromScript.map((text) => ({ text }));
+    phraseSource = "script";
+  }
+
+  const phrases = phraseEntries.map((p) => p.text);
 
   const lesson: Lesson = {
     id: generateId("lesson"),
@@ -73,9 +105,12 @@ export async function POST(request: Request) {
     topic,
     topicLabel: topic === "freeform" ? "Freeform" : topicLabel(topic),
     script: script ?? [],
+    cues: cues?.length ? cues : undefined,
     phrases,
+    phraseEntries,
+    phraseSource,
     videoDataUrl,
-    transcript: cleanedTranscript,
+    transcript: cleanedTranscript ?? (transcript?.length ? transcript : undefined),
     durationMs,
     notes: notes?.trim() || undefined,
     phraseLang,

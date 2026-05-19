@@ -130,12 +130,12 @@ function HomeContent() {
           </h2>
           <p>
             {partner
-              ? `Record a short video for ${partner.name}. They'll get Duolingo-style drills built from your actual spoken phrases.`
-              : "While they join, record a real lesson so they have something waiting beyond the auto welcome."}
+              ? `Open the camera and send a lesson — pick a topic, read the on-screen cues, and ${partner.name} gets drag-and-drop drills built from what you actually said.`
+              : "While they join, open the camera and record a tiny lesson so they have something waiting beyond the auto welcome."}
           </p>
           <div className="cta-row">
             <Link href="/record" className="cta-primary">
-              Record a lesson 🎥
+              Open the camera 🎥
             </Link>
             <Link href="/lessons" className="cta-secondary">
               {pendingForMe > 0

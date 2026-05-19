@@ -4,6 +4,8 @@ import { topicById } from "@/lib/topics";
 import { langName } from "@/lib/languages";
 import { staticScript } from "@/lib/static-scripts";
 
+type Mode = "script" | "cues";
+
 export async function POST(request: Request) {
   const body = await request.json();
   const {
@@ -12,12 +14,14 @@ export async function POST(request: Request) {
     partnerName,
     recorderName,
     customPrompt,
+    mode = "script",
   } = body as {
     topic: TopicId;
     targetLanguage: string;
     partnerName: string;
     recorderName?: string;
     customPrompt?: string;
+    mode?: Mode;
   };
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -26,9 +30,15 @@ export async function POST(request: Request) {
   const topicLabel = t?.label ?? topic;
   const hint = t?.promptHint;
 
+  const fallback = () => {
+    const base = staticScript(topic, targetLanguage, partnerName);
+    if (mode === "cues") return base.slice(0, 5);
+    return base;
+  };
+
   if (!apiKey) {
     return NextResponse.json({
-      lines: staticScript(topic, targetLanguage, partnerName),
+      lines: fallback(),
       source: "template",
     });
   }
@@ -36,6 +46,29 @@ export async function POST(request: Request) {
   const extraPrompt = customPrompt?.trim()
     ? `The recorder added this note about what they want to say: "${customPrompt.trim()}". Incorporate it.`
     : "";
+
+  const promptForMode =
+    mode === "cues"
+      ? `You are writing short on-screen teleprompter cues for a couple's language-exchange video recording.
+Recorder: ${recorderName ?? "Partner"}
+Speaking to: ${partnerName}
+Target language for the cues: ${lang}
+Topic: ${topicLabel}${hint ? ` — ${hint}` : ""}
+${extraPrompt}
+
+Return ONLY a JSON array of 4-5 SHORT cue lines (each 4-10 words, in ${lang}).
+Each cue is a single phrase the recorder can read off-screen and say aloud naturally.
+No markdown, no explanation, no numbering.`
+      : `You write short, warm scripts for a couple's language-exchange video lesson.
+Recorder: ${recorderName ?? "Partner"}
+Speaking to: ${partnerName}
+Target language for the lines: ${lang}
+Topic: ${topicLabel}${hint ? ` — ${hint}` : ""}
+${extraPrompt}
+
+Return ONLY a JSON array of 4-5 short sentences (strings) the recorder should say on camera.
+Each sentence should be natural, romantic-but-wholesome, 8-18 words, in ${lang} if possible with an English gloss in parentheses when not fully in ${lang}.
+No markdown, no explanation.`;
 
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -48,21 +81,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model: "claude-sonnet-4-20250514",
         max_tokens: 600,
-        messages: [
-          {
-            role: "user",
-            content: `You write short, warm scripts for a couple's language-exchange video lesson.
-Recorder: ${recorderName ?? "Partner"}
-Speaking to: ${partnerName}
-Target language for the lines: ${lang}
-Topic: ${topicLabel}${hint ? ` — ${hint}` : ""}
-${extraPrompt}
-
-Return ONLY a JSON array of 4-5 short sentences (strings) the recorder should say on camera.
-Each sentence should be natural, romantic-but-wholesome, 8-18 words, in ${lang} if possible with an English gloss in parentheses when not fully in ${lang}.
-No markdown, no explanation.`,
-          },
-        ],
+        messages: [{ role: "user", content: promptForMode }],
       }),
     });
 
@@ -73,13 +92,16 @@ No markdown, no explanation.`,
     if (match) {
       const lines = JSON.parse(match[0]) as string[];
       if (Array.isArray(lines) && lines.length > 0) {
-        return NextResponse.json({ lines: lines.slice(0, 6), source: "ai" });
+        return NextResponse.json({
+          lines: lines.slice(0, mode === "cues" ? 5 : 6),
+          source: "ai",
+        });
       }
     }
     throw new Error("Could not parse AI response");
   } catch {
     return NextResponse.json({
-      lines: staticScript(topic, targetLanguage, partnerName),
+      lines: fallback(),
       source: "template",
     });
   }

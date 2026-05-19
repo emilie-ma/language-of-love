@@ -1,10 +1,29 @@
 "use client";
 
+/* eslint-disable react-hooks/set-state-in-effect --
+ * The effects in this page synchronize topic/cue state with the selected
+ * topic + fetched API responses. They legitimately reset state on dep
+ * changes — the rule's preferred derived-state pattern doesn't fit async
+ * fetches. */
+
+import "../language-exchange.css";
+import "../couple.css";
+import "./record.css";
+
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useMemo, useState } from "react";
-import AppShell from "../components/AppShell";
+import {
+  Suspense,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import CoupleGuard from "../components/CoupleGuard";
-import VideoRecorder, { type RecordedPayload } from "../components/VideoRecorder";
+import {
+  MAX_RECORDING_SECONDS,
+  type RecordedPayload,
+  useCameraRecording,
+} from "@/lib/use-camera-recording";
 import {
   getMember,
   getPartner,
@@ -12,10 +31,25 @@ import {
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId, topicById } from "@/lib/topics";
-import { langName } from "@/lib/languages";
+import { langFlag, langName } from "@/lib/languages";
 
-type Step = "topic" | "script" | "record";
-type FreeformMode = "script" | "raw";
+/** Topic order shown in the bottom strip — Freeform first, then the warmer ones. */
+const TOPIC_STRIP_ORDER: string[] = [
+  "freeform",
+  "inside",
+  "day",
+  "flirty",
+  "future",
+  "memory",
+  "daily",
+  "feelings",
+  "travel",
+  "food",
+];
+
+const STRIP_TOPICS = TOPIC_STRIP_ORDER.map((id) => topicById(id)).filter(
+  (t): t is NonNullable<ReturnType<typeof topicById>> => Boolean(t),
+);
 
 function RecordContent() {
   const router = useRouter();
@@ -24,63 +58,197 @@ function RecordContent() {
   const initialTopic: TopicId =
     requestedTopic && TOPICS.some((t) => t.id === requestedTopic)
       ? (requestedTopic as TopicId)
-      : "daily";
+      : "freeform";
   const { state } = useCouple();
-  const [step, setStep] = useState<Step>("topic");
-  const [topic, setTopic] = useState<TopicId>(initialTopic);
-  const [script, setScript] = useState<string[]>([]);
-  const [customFreeform, setCustomFreeform] = useState("");
-  const [freeformMode, setFreeformMode] = useState<FreeformMode>("script");
-  const [notes, setNotes] = useState("");
-  const [loadingScript, setLoadingScript] = useState(false);
-  const [recorded, setRecorded] = useState<RecordedPayload | null>(null);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
 
-  const isFreeform = topic === "freeform";
-  const isRawMode = isFreeform && freeformMode === "raw";
+  const {
+    attachVideo,
+    status,
+    seconds,
+    recorded,
+    reviewUrl,
+    recognitionSupported,
+    liveTranscript,
+    requestCamera,
+    startRecording,
+    stopRecording,
+    retake,
+  } = useCameraRecording();
+  const [topic, setTopic] = useState<TopicId>(initialTopic);
+  const [cues, setCues] = useState<string[]>([]);
+  const [cueTranslations, setCueTranslations] = useState<string[]>([]);
+  const [cueIndex, setCueIndex] = useState(0);
+  const [cuesLoading, setCuesLoading] = useState(false);
+  const [customSheetOpen, setCustomSheetOpen] = useState(false);
+  const [customText, setCustomText] = useState("");
+  const [notes, setNotes] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [cuesError, setCuesError] = useState<string | null>(null);
+
+  // Immediately ask for camera the moment we mount.
+  useEffect(() => {
+    requestCamera();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const currentTopic = useMemo(() => topicById(topic), [topic]);
+  const isFreeform = topic === "freeform";
 
-  if (!state || !me) return null;
+  // Reset cues when topic changes. Freeform stays empty until user taps
+  // "Need inspiration?" or "Write your own".
+  useEffect(() => {
+    setCueIndex(0);
+    setCueTranslations([]);
+    if (isFreeform) {
+      setCues([]);
+      return;
+    }
+    if (!me) return;
+    let cancelled = false;
+    setCuesLoading(true);
+    setCuesError(null);
+    (async () => {
+      try {
+        const res = await fetch("/api/generate-script", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            topic,
+            targetLanguage: me.speaks,
+            partnerName: partner?.name ?? "my love",
+            recorderName: me.name,
+            mode: "cues",
+          }),
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        const lines: string[] = Array.isArray(data.lines) ? data.lines : [];
+        setCues(lines);
+      } catch {
+        if (!cancelled) setCuesError("Couldn't load cue ideas.");
+      } finally {
+        if (!cancelled) setCuesLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [topic, isFreeform, me, partner?.name]);
 
-  const generateScript = async () => {
-    setLoadingScript(true);
-    setError(null);
+  // Translate cues into the recorder's `learning` language for the hint line
+  // under each cue. Best-effort; falls back to no hint.
+  useEffect(() => {
+    if (!cues.length || !me) {
+      setCueTranslations([]);
+      return;
+    }
+    if (me.speaks === me.learning) {
+      setCueTranslations(cues);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/translate-phrases", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phrases: cues,
+            fromLang: me.speaks,
+            toLang: me.learning,
+          }),
+        });
+        const data = await res.json();
+        if (cancelled) return;
+        const arr: string[] = Array.isArray(data.translations)
+          ? data.translations
+          : [];
+        if (arr.length === cues.length) setCueTranslations(arr);
+        else setCueTranslations([]);
+      } catch {
+        if (!cancelled) setCueTranslations([]);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cues, me]);
+
+  const fetchFreeformInspiration = async () => {
+    if (!me) return;
+    setCuesLoading(true);
+    setCuesError(null);
     try {
       const res = await fetch("/api/generate-script", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          topic,
+          topic: "freeform",
           targetLanguage: me.speaks,
           partnerName: partner?.name ?? "my love",
           recorderName: me.name,
-          customPrompt: isFreeform ? customFreeform : undefined,
+          mode: "cues",
         }),
       });
       const data = await res.json();
-      setScript(data.lines ?? []);
-      setStep("script");
+      const lines: string[] = Array.isArray(data.lines) ? data.lines : [];
+      setCues(lines.slice(0, 3));
+      setCueIndex(0);
     } catch {
-      setError("Could not generate script. Try again.");
+      setCuesError("Couldn't load ideas.");
     } finally {
-      setLoadingScript(false);
+      setCuesLoading(false);
     }
   };
 
-  const skipScriptForRaw = () => {
-    setScript([]);
-    setStep("record");
+  const applyCustomCues = () => {
+    const lines = customText
+      .split(/\n+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (lines.length === 0) {
+      setCustomSheetOpen(false);
+      return;
+    }
+    setCues(lines);
+    setCueIndex(0);
+    setCustomSheetOpen(false);
   };
 
-  const submitLesson = async () => {
-    if (!recorded) return;
+  // Swipe-left advance on the cue card.
+  const cueCardRef = useRef<HTMLDivElement | null>(null);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const onCuePointerDown = (e: React.PointerEvent) => {
+    swipeStart.current = { x: e.clientX, y: e.clientY };
+  };
+  const onCuePointerUp = (e: React.PointerEvent) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dx < 0 && cueIndex < cues.length - 1) setCueIndex(cueIndex + 1);
+      if (dx > 0 && cueIndex > 0) setCueIndex(cueIndex - 1);
+    }
+  };
+
+  const handleRecordTap = () => {
+    if (!me) return;
+    if (status === "recording") {
+      stopRecording();
+    } else if (status === "ready") {
+      startRecording(me.speaks);
+    }
+  };
+
+  const submitLesson = async (payload: RecordedPayload) => {
+    if (!state || !me) return;
     setSubmitting(true);
-    setError(null);
+    setSubmitError(null);
     try {
       const res = await fetch("/api/lessons", {
         method: "POST",
@@ -88,10 +256,11 @@ function RecordContent() {
         body: JSON.stringify({
           coupleId: state.session.coupleId,
           topic,
-          script,
-          videoDataUrl: recorded.dataUrl,
-          transcript: recorded.transcript,
-          durationMs: recorded.durationMs,
+          script: cues, // keep field name for backward compat
+          cues,
+          videoDataUrl: payload.dataUrl,
+          transcript: payload.transcript,
+          durationMs: payload.durationMs,
           notes,
           phraseLang: me.speaks,
           glossLang: partner?.speaks ?? me.learning,
@@ -104,191 +273,337 @@ function RecordContent() {
       mergeLessons(state.session.coupleId, [data.lesson]);
       router.push("/lessons");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not send lesson");
+      setSubmitError(
+        e instanceof Error ? e.message : "Could not send lesson",
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  if (!state || !me) return null;
+
+  const recording = status === "recording";
+  const reviewing = status === "review";
+  const denied = status === "denied";
+  const isRequesting = status === "requesting" || status === "idle";
+
+  const progress = recording
+    ? Math.min(1, seconds / MAX_RECORDING_SECONDS)
+    : 0;
+  const ringCircumference = 2 * Math.PI * 36;
+  const ringOffset = ringCircumference * (1 - progress);
+
+  const cue = cues[cueIndex];
+  const cueHint = cueTranslations[cueIndex];
+
   return (
-    <AppShell>
-      <div className="page page-pad">
-        <div className="discover-header">
-          <h1>
-            Record for <em>{partner?.name ?? "partner"}</em>
-          </h1>
-          <p>
-            Teaching {langName(me.speaks)} — they&apos;ll practice your phrases
-          </p>
+    <div className="cam-page">
+      {/* Live camera preview, full bleed */}
+      <video
+        ref={attachVideo}
+        className="cam-video"
+        playsInline
+        muted
+        autoPlay
+      />
+
+      {/* Top bar */}
+      <div className="cam-top">
+        <button
+          type="button"
+          className="cam-back"
+          aria-label="Back"
+          onClick={() => router.back()}
+        >
+          ‹
+        </button>
+        <div className="cam-title">
+          <span className="cam-title-main">
+            Recording for <em>{partner?.name ?? "partner"}</em>
+          </span>
+          <span className="cam-lang-pill">
+            {langFlag(me.speaks)} → {langFlag(me.learning)}
+          </span>
         </div>
+        <span aria-hidden className="cam-top-spacer" />
+      </div>
 
-        {step === "topic" && (
-          <>
-            <div className="section-label" style={{ padding: "0 20px" }}>
-              Pick a topic
-            </div>
-            <div className="topic-grid">
-              {TOPICS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`topic-chip ${topic === t.id ? "selected" : ""}`}
-                  onClick={() => setTopic(t.id as TopicId)}
-                >
-                  <span className="emoji">{t.emoji}</span>
-                  <span className="label">{t.label}</span>
-                  <span className="topic-hint">{t.hint}</span>
-                </button>
-              ))}
-            </div>
+      {/* Permission denied screen */}
+      {denied && (
+        <div className="cam-denied">
+          <div className="cam-denied-card">
+            <h2>Camera access needed</h2>
+            <p>
+              We need access to your camera and microphone to record a lesson
+              for {partner?.name ?? "your partner"}.
+            </p>
+            <ul>
+              <li>
+                Look for the camera icon in your browser address bar and allow
+                access.
+              </li>
+              <li>
+                On iOS Safari you may need to refresh after granting permission.
+              </li>
+            </ul>
+            <button
+              type="button"
+              className="onboarding-btn"
+              onClick={() => requestCamera()}
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              className="cam-secondary"
+              onClick={() => router.push("/home")}
+            >
+              Back to home
+            </button>
+          </div>
+        </div>
+      )}
 
-            {isFreeform && (
-              <div className="freeform-box">
-                <div className="freeform-toggle">
-                  <button
-                    type="button"
-                    className={`pill ${freeformMode === "script" ? "active" : ""}`}
-                    onClick={() => setFreeformMode("script")}
-                  >
-                    Write a script
-                  </button>
-                  <button
-                    type="button"
-                    className={`pill ${freeformMode === "raw" ? "active" : ""}`}
-                    onClick={() => setFreeformMode("raw")}
-                  >
-                    Just record
-                  </button>
-                </div>
-                {freeformMode === "script" ? (
-                  <textarea
-                    className="freeform-textarea"
-                    placeholder="Just talk to them — say anything you want them to learn"
-                    value={customFreeform}
-                    onChange={(e) => setCustomFreeform(e.target.value)}
-                    rows={4}
-                  />
-                ) : (
-                  <p className="freeform-note">
-                    Skip the script entirely — your live transcript becomes the
-                    drills.
-                  </p>
-                )}
+      {/* Loading shimmer */}
+      {isRequesting && (
+        <div className="cam-loading">
+          <div className="cam-loading-pulse" />
+          <p>Turning on the camera…</p>
+        </div>
+      )}
+
+      {/* Teleprompter cue overlay — only when NOT reviewing */}
+      {!reviewing && !denied && (
+        <div className="cam-cue-wrap">
+          {cuesLoading ? (
+            <div className="cam-cue cam-cue-loading">Finding cue ideas…</div>
+          ) : isFreeform && cues.length === 0 ? (
+            <div className="cam-cue cam-cue-freeform">
+              <div className="cam-cue-main">
+                Speak freely — say anything you want them to learn 💌
               </div>
-            )}
-
-            {error && <p className="form-error">{error}</p>}
-
-            <div style={{ padding: "16px 20px" }}>
-              {isRawMode ? (
+              <div className="cam-cue-row">
                 <button
                   type="button"
-                  className="onboarding-btn"
-                  onClick={skipScriptForRaw}
+                  className="cam-cue-action"
+                  onClick={fetchFreeformInspiration}
                 >
-                  Skip script · Go to record →
+                  Need inspiration?
                 </button>
-              ) : (
                 <button
                   type="button"
-                  className="onboarding-btn"
-                  disabled={loadingScript}
-                  onClick={generateScript}
+                  className="cam-cue-action"
+                  onClick={() => setCustomSheetOpen(true)}
                 >
-                  {loadingScript
-                    ? "Writing your script…"
-                    : isFreeform && customFreeform.trim()
-                      ? "Polish my words →"
-                      : "Generate script →"}
+                  Write your own
                 </button>
+              </div>
+            </div>
+          ) : cue ? (
+            <div
+              ref={cueCardRef}
+              className="cam-cue"
+              onPointerDown={onCuePointerDown}
+              onPointerUp={onCuePointerUp}
+            >
+              <div className="cam-cue-counter">
+                {cueIndex + 1} / {cues.length}
+              </div>
+              <div className="cam-cue-main">{cue}</div>
+              {cueHint && cueHint !== cue && (
+                <div className="cam-cue-hint">{cueHint}</div>
               )}
+              <div className="cam-cue-row">
+                <button
+                  type="button"
+                  className="cam-cue-chev"
+                  disabled={cueIndex === 0}
+                  onClick={() => setCueIndex(Math.max(0, cueIndex - 1))}
+                  aria-label="Previous cue"
+                >
+                  ‹
+                </button>
+                <button
+                  type="button"
+                  className="cam-cue-action small"
+                  onClick={() => setCustomSheetOpen(true)}
+                >
+                  Write your own
+                </button>
+                <button
+                  type="button"
+                  className="cam-cue-chev"
+                  disabled={cueIndex >= cues.length - 1}
+                  onClick={() =>
+                    setCueIndex(Math.min(cues.length - 1, cueIndex + 1))
+                  }
+                  aria-label="Next cue"
+                >
+                  ›
+                </button>
+              </div>
             </div>
-          </>
-        )}
+          ) : null}
+          {cuesError && <div className="cam-cue-error">{cuesError}</div>}
+        </div>
+      )}
 
-        {step === "script" && (
-          <>
-            <div className="script-box">
-              <div className="section-label">Say this on camera</div>
-              {script.length === 0 ? (
-                <p className="drill-note">
-                  No script — you&apos;re recording raw. We&apos;ll use your
-                  live transcript for drills.
-                </p>
-              ) : (
-                script.map((line, i) => (
-                  <div key={i} className="script-line">
-                    {line}
-                  </div>
-                ))
+      {/* Bottom dock: topic strip + record button */}
+      {!reviewing && !denied && (
+        <div className="cam-bottom">
+          <div className="cam-topic-strip" role="tablist">
+            {STRIP_TOPICS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={topic === t.id}
+                className={`cam-topic-pill ${topic === t.id ? "active" : ""}`}
+                onClick={() => setTopic(t.id as TopicId)}
+              >
+                <span aria-hidden>{t.emoji}</span> {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="cam-record-row">
+            <div aria-hidden className="cam-record-side" />
+            <button
+              type="button"
+              className={`cam-record-btn ${recording ? "recording" : ""}`}
+              onClick={handleRecordTap}
+              disabled={status !== "ready" && status !== "recording"}
+              aria-label={recording ? "Stop recording" : "Start recording"}
+            >
+              <svg viewBox="0 0 80 80" className="cam-record-ring">
+                <circle cx="40" cy="40" r="36" className="ring-bg" />
+                <circle
+                  cx="40"
+                  cy="40"
+                  r="36"
+                  className="ring-fg"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                />
+              </svg>
+              <span
+                className={`cam-record-dot ${recording ? "stop" : ""}`}
+                aria-hidden
+              />
+            </button>
+            <div className="cam-record-side">
+              {recording && (
+                <span className="cam-time-pill">
+                  {Math.max(0, MAX_RECORDING_SECONDS - seconds)}s
+                </span>
               )}
-            </div>
-            <div style={{ padding: "0 20px 12px" }}>
-              <button
-                type="button"
-                className="btn-secondary cta-secondary"
-                style={{ width: "100%", marginBottom: 8 }}
-                onClick={() => setStep("topic")}
-              >
-                ← Change topic
-              </button>
-              <button
-                type="button"
-                className="onboarding-btn"
-                onClick={() => setStep("record")}
-              >
-                Ready to record →
-              </button>
-            </div>
-          </>
-        )}
-
-        {step === "record" && (
-          <>
-            {currentTopic && (
-              <p className="topic-recap">
-                <span>
+              {!recording && currentTopic && (
+                <span className="cam-topic-recap">
                   {currentTopic.emoji} {currentTopic.label}
                 </span>
-                {recorded?.recognitionSupported === false && (
-                  <span className="topic-recap-warn">
-                    Live transcript not supported in this browser — drills will
-                    come from your script.
-                  </span>
-                )}
-              </p>
-            )}
-            <VideoRecorder
-              onRecorded={setRecorded}
-              language={me.speaks}
-            />
-            <div className="notes-box">
-              <div className="section-label">
-                Note for your partner (optional)
-              </div>
-              <textarea
-                className="freeform-textarea"
-                placeholder="A little context — what you were thinking, an inside joke, anything 💌"
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
+              )}
             </div>
-            {error && <p className="form-error">{error}</p>}
-            <div style={{ padding: "0 20px 24px" }}>
+          </div>
+
+          {recording &&
+            liveTranscript.length === 0 &&
+            !recognitionSupported && (
+              <div className="cam-sr-warn">
+                Your browser doesn&apos;t transcribe audio — drills will come
+                from your cues.
+              </div>
+            )}
+        </div>
+      )}
+
+      {/* Custom cue sheet */}
+      {customSheetOpen && (
+        <div className="cam-sheet" role="dialog">
+          <div className="cam-sheet-card">
+            <h3>Write your own cues</h3>
+            <p>One line per cue. They&apos;ll show up as teleprompter cards.</p>
+            <textarea
+              className="freeform-textarea"
+              rows={6}
+              placeholder={`I miss your face right now…\nThe coffee was awful today\nTell me something good`}
+              value={customText}
+              onChange={(e) => setCustomText(e.target.value)}
+            />
+            <div className="cam-sheet-actions">
+              <button
+                type="button"
+                className="cam-secondary"
+                onClick={() => setCustomSheetOpen(false)}
+              >
+                Cancel
+              </button>
               <button
                 type="button"
                 className="onboarding-btn"
-                disabled={!recorded || submitting}
-                onClick={submitLesson}
+                onClick={applyCustomCues}
               >
-                {submitting ? "Sending…" : "Send lesson to partner 💌"}
+                Use cues
               </button>
             </div>
-          </>
-        )}
-      </div>
-    </AppShell>
+          </div>
+        </div>
+      )}
+
+      {/* Review sheet — over blurred camera */}
+      {reviewing && recorded && (
+        <div className="cam-review">
+          <div className="cam-review-card">
+            <h3>Send to {partner?.name ?? "your partner"}?</h3>
+            <p className="cam-review-meta">
+              {Math.round((recorded.durationMs ?? 0) / 1000)}s · in{" "}
+              {langName(me.speaks)}
+              {liveTranscript.length > 0
+                ? ` · ${liveTranscript.length} live phrase${liveTranscript.length === 1 ? "" : "s"} captured`
+                : recognitionSupported
+                  ? ""
+                  : " · drills from your cues"}
+            </p>
+            {reviewUrl && (
+              <video
+                src={reviewUrl}
+                className="cam-review-video"
+                controls
+                playsInline
+              />
+            )}
+            <textarea
+              className="freeform-textarea"
+              rows={2}
+              placeholder="Optional note for your partner 💌"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+            {submitError && <p className="form-error">{submitError}</p>}
+            <div className="cam-review-actions">
+              <button
+                type="button"
+                className="cam-secondary"
+                onClick={() => retake()}
+                disabled={submitting}
+              >
+                Re-record
+              </button>
+              <button
+                type="button"
+                className="onboarding-btn"
+                onClick={() => recorded && submitLesson(recorded)}
+                disabled={submitting || !recorded}
+              >
+                {submitting
+                  ? "Sending…"
+                  : `Send to ${partner?.name ?? "partner"} 💌`}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -297,7 +612,7 @@ export default function RecordPage() {
     <CoupleGuard>
       <Suspense
         fallback={
-          <div className="app loading-screen">
+          <div className="cam-page cam-loading">
             <p>Loading…</p>
           </div>
         }

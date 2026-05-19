@@ -27,6 +27,24 @@ export interface TranscriptSegment {
   endMs: number;
 }
 
+/**
+ * Cleaned drill-ready phrase. Built from the live transcript when available,
+ * else split from the on-screen cues that were shown during recording.
+ */
+export interface PhraseEntry {
+  text: string;
+  /** Approximate start time in the saved video (ms). Missing for cue-derived phrases. */
+  startMs?: number;
+  /** Approximate end time in the saved video (ms). */
+  endMs?: number;
+  /** Which teleprompter cue line (if any) this phrase came from. */
+  sourceCue?: string;
+  /** Translation into the partner's native language. Filled lazily by /practice. */
+  translation?: string;
+}
+
+export type PhraseSource = "transcript" | "cues" | "script";
+
 export type LessonKind = "video" | "starter";
 
 export interface Lesson {
@@ -35,8 +53,14 @@ export interface Lesson {
   topic: string;
   topicLabel: string;
   script: string[];
-  /** Phrases used for drills — derived from transcript when available, else script. */
+  /** Cue lines that were on screen while recording — used as fallback for drills. */
+  cues?: string[];
+  /** Phrases used for drills — string-only mirror of phraseEntries (backward compat). */
   phrases: string[];
+  /** Rich phrase data — drives the practice page when present. */
+  phraseEntries?: PhraseEntry[];
+  /** Which source we actually used to build `phrases` / `phraseEntries`. */
+  phraseSource?: PhraseSource;
   /** Optional — starter lessons have no recording. */
   videoDataUrl?: string;
   /** Real spoken segments from the audio when SpeechRecognition was available. */

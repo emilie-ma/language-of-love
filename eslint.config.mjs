@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored Vercel skill cache (not part of the app source).
+    ".cache/**",
   ]),
 ]);
 

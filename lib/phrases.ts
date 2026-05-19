@@ -1,4 +1,4 @@
-import type { TranscriptSegment } from "./types";
+import type { PhraseEntry, TranscriptSegment } from "./types";
 
 /** Fallback path: segment script lines into drill phrases. */
 export function extractPhrases(script: string[]): string[] {
@@ -142,4 +142,149 @@ export function isCloseEnough(typed: string, target: string): boolean {
   if (a === b) return true;
   const distance = levenshtein(a, b);
   return distance <= Math.max(2, Math.floor(b.length * 0.2));
+}
+
+const MIN_PHRASE_MS = 600;
+const MIN_PHRASE_CHARS = 3;
+const MAX_PHRASE_WORDS = 8;
+const SPLIT_RE = /\s*(?:,|;|\.|\?|!| and | but | so | because | y | pero | mais | et | porque | então | aber | und )\s+/i;
+
+/**
+ * Convert raw SpeechRecognition segments into drill-ready phrases:
+ *  - merges ultra-short segments (< 600ms or < 3 chars) into a neighbor
+ *  - splits very long segments (> 8 words) on natural punctuation/conjunctions
+ *  - deduplicates consecutive near-duplicates
+ *
+ * This is the canonical recording→practice pipeline used everywhere the
+ * lesson is built — both server-side (POST /api/lessons) and in any
+ * client-side previews.
+ */
+export function buildPhraseEntriesFromTranscript(
+  transcript: TranscriptSegment[],
+  cues?: string[],
+): PhraseEntry[] {
+  if (!transcript?.length) return [];
+
+  const cleaned: TranscriptSegment[] = [];
+  for (const seg of transcript) {
+    const text = cleanSpoken(seg.text);
+    if (!text) continue;
+    const words = text.split(/\s+/).filter(Boolean);
+    const realWords = words.filter((w) => !FILLER_RE.test(w));
+    if (realWords.length === 0) continue;
+    cleaned.push({ ...seg, text });
+  }
+  if (!cleaned.length) return [];
+
+  const merged: TranscriptSegment[] = [];
+  for (const seg of cleaned) {
+    const last = merged[merged.length - 1];
+    const durMs = Math.max(0, seg.endMs - seg.startMs);
+    const charCount = seg.text.replace(/\s+/g, "").length;
+    const tooShort = durMs < MIN_PHRASE_MS || charCount < MIN_PHRASE_CHARS;
+    if (last && tooShort && seg.startMs - last.endMs < 1200) {
+      last.text = cleanSpoken(`${last.text} ${seg.text}`);
+      last.endMs = seg.endMs;
+    } else {
+      merged.push({ ...seg });
+    }
+  }
+
+  const split: TranscriptSegment[] = [];
+  for (const seg of merged) {
+    const words = seg.text.split(/\s+/).filter(Boolean);
+    if (words.length <= MAX_PHRASE_WORDS) {
+      split.push(seg);
+      continue;
+    }
+    const parts = seg.text
+      .split(SPLIT_RE)
+      .map((p) => cleanSpoken(p))
+      .filter((p) => p.split(/\s+/).filter(Boolean).length >= 2);
+    if (parts.length <= 1) {
+      split.push(seg);
+      continue;
+    }
+    const totalDur = Math.max(1, seg.endMs - seg.startMs);
+    const totalWords = words.length;
+    let cursor = seg.startMs;
+    for (const part of parts) {
+      const w = part.split(/\s+/).filter(Boolean).length;
+      const partDur = Math.round((w / totalWords) * totalDur);
+      const startMs = Math.round(cursor);
+      const endMs = Math.round(Math.min(seg.endMs, cursor + partDur));
+      split.push({ text: part, startMs, endMs });
+      cursor = endMs;
+    }
+  }
+
+  const deduped: PhraseEntry[] = [];
+  for (const seg of split) {
+    const last = deduped[deduped.length - 1];
+    const key = normalizeForCompare(seg.text);
+    const lastKey = last ? normalizeForCompare(last.text) : "";
+    const overlap = key && lastKey && (key === lastKey || levenshtein(key, lastKey) <= 2);
+    if (last && overlap) {
+      last.endMs = seg.endMs;
+      continue;
+    }
+    const entry: PhraseEntry = {
+      text: seg.text,
+      startMs: seg.startMs,
+      endMs: seg.endMs,
+    };
+    if (cues?.length) {
+      const cueMatch = matchCueForPhrase(seg.text, cues);
+      if (cueMatch) entry.sourceCue = cueMatch;
+    }
+    deduped.push(entry);
+  }
+
+  return deduped.slice(0, 8);
+}
+
+function matchCueForPhrase(text: string, cues: string[]): string | undefined {
+  const t = normalizeForCompare(text);
+  if (!t) return undefined;
+  let best: { cue: string; score: number } | undefined;
+  for (const cue of cues) {
+    const c = normalizeForCompare(cue);
+    if (!c) continue;
+    const d = levenshtein(t, c);
+    const score = 1 - d / Math.max(t.length, c.length, 1);
+    if (!best || score > best.score) best = { cue, score };
+  }
+  return best && best.score >= 0.55 ? best.cue : undefined;
+}
+
+/**
+ * Build drill phrases from the on-screen cues that were shown during recording.
+ * Used when SpeechRecognition wasn't supported / didn't produce any segments.
+ */
+export function phrasesFromCues(cues: string[]): PhraseEntry[] {
+  const out: PhraseEntry[] = [];
+  for (const raw of cues) {
+    if (!raw) continue;
+    const parts = raw
+      .split(/(?<=[.!?])\s+/)
+      .flatMap((part) => {
+        const words = part.split(/\s+/).filter(Boolean);
+        if (words.length <= MAX_PHRASE_WORDS) return [part];
+        return part.split(SPLIT_RE).filter((p) => p.split(/\s+/).filter(Boolean).length >= 2);
+      })
+      .map((p) => cleanSpoken(p))
+      .filter((p) => p && p.split(/\s+/).filter(Boolean).length >= 2);
+    for (const text of parts) {
+      out.push({ text, sourceCue: raw });
+    }
+  }
+  const seen = new Set<string>();
+  const deduped: PhraseEntry[] = [];
+  for (const entry of out) {
+    const key = normalizeForCompare(entry.text);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    deduped.push(entry);
+  }
+  return deduped.slice(0, 8);
 }
