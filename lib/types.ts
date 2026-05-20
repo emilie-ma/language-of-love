@@ -31,6 +31,17 @@ export interface TranscriptSegment {
  * Cleaned drill-ready phrase. Built from the live transcript when available,
  * else split from the on-screen cues that were shown during recording.
  */
+/** Word-level gloss for Mandarin practice drills. */
+export interface WordBreakdown {
+  gloss: string;
+  hanzi: string;
+  pinyin: string;
+  startChar?: number;
+  endChar?: number;
+}
+
+export type ChineseVariant = "simplified" | "traditional";
+
 export interface PhraseEntry {
   text: string;
   /** Approximate start time in the saved video (ms). Missing for cue-derived phrases. */
@@ -41,6 +52,10 @@ export interface PhraseEntry {
   sourceCue?: string;
   /** Translation into the partner's native language. Filled lazily by /practice. */
   translation?: string;
+  /** Per-word glosses for Chinese lessons — cached after first fetch. */
+  breakdown?: WordBreakdown[];
+  /** Character set used when breakdown was generated. */
+  chineseVariant?: ChineseVariant;
 }
 
 export type PhraseSource =
@@ -107,6 +122,12 @@ export interface Lesson {
   createdAt: string;
   /** `starter` marks the auto-generated welcome lesson. */
   kind?: LessonKind;
+  /** Simplified vs traditional hanzi for cues and breakdowns. */
+  chineseVariant?: ChineseVariant;
+  /** ISO timestamp when the recipient finished practice. */
+  practicedAt?: string;
+  /** 0–100 practice completion for partial progress. */
+  practiceProgress?: number;
 }
 
 export interface UserCoupleState {

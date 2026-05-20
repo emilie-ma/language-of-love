@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
 import { langName } from "@/lib/languages";
 import {
   LESSON_PHRASE_COUNT,
@@ -13,6 +14,7 @@ interface Body {
   speakerNative: string;
   count?: number;
   tones?: CueTone[];
+  chineseVariant?: "simplified" | "traditional";
 }
 
 interface Suggestion {
@@ -26,6 +28,7 @@ async function fetchOneCue(
   speakerNative: string,
   tone: CueTone,
   exclude: string[],
+  chineseVariant?: "simplified" | "traditional",
 ): Promise<Suggestion> {
   const cueLang = langName(partnerLearning);
   const hintLang = langName(speakerNative);
@@ -43,6 +46,7 @@ async function fetchOneCue(
     sameLang,
     tone,
     topicHint,
+    chineseVariant,
   });
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -85,6 +89,9 @@ export async function POST(request: Request) {
     Math.max(1, body.count ?? LESSON_PHRASE_COUNT),
   );
   const apiKey = process.env.ANTHROPIC_API_KEY;
+  const chineseVariant = isChineseLang(partnerLearning)
+    ? normalizeChineseVariant(body.chineseVariant)
+    : undefined;
   const cues: Suggestion[] = [];
   const seen: string[] = [];
   let tone: CueTone = body.tones?.[0] ?? "conversational";
@@ -100,6 +107,7 @@ export async function POST(request: Request) {
           speakerNative,
           requestedTone,
           seen,
+          chineseVariant,
         );
         cues.push(one);
         seen.push(one.cue);

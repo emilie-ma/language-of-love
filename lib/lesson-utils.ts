@@ -46,3 +46,74 @@ export function lessonVideoSrc(lesson: Lesson): string | undefined {
     undefined
   );
 }
+
+/** Diary-style relative time: "this morning", "yesterday", "3d ago", etc. */
+export function formatDiaryTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  const startToday = new Date(now);
+  startToday.setHours(0, 0, 0, 0);
+  const startYesterday = new Date(startToday);
+  startYesterday.setDate(startToday.getDate() - 1);
+  const hour = d.getHours();
+
+  if (d >= startToday) {
+    if (hour < 12) return "this morning";
+    if (hour < 17) return "this afternoon";
+    if (hour < 21) return "this evening";
+    return "tonight";
+  }
+  if (d >= startYesterday) return "yesterday";
+
+  const diffMs = now.getTime() - d.getTime();
+  const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+  if (days < 7) return `${days}d ago`;
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
+
+export function lessonExcerpt(lesson: Lesson, max = 72): string {
+  if (lesson.notes?.trim()) {
+    const n = lesson.notes.trim();
+    return n.length > max ? n.slice(0, max - 1).trimEnd() + "…" : n;
+  }
+  const first =
+    lesson.phrases?.[0] ??
+    lesson.phraseEntries?.[0]?.text ??
+    lesson.script?.[0] ??
+    "";
+  if (!first) {
+    const n = lesson.phrases?.length ?? lesson.script?.length ?? 0;
+    return n > 0 ? `${n} phrase${n === 1 ? "" : "s"}` : "";
+  }
+  return first.length > max ? first.slice(0, max - 1).trimEnd() + "…" : first;
+}
+
+export function practicedToday(iso: string | undefined): boolean {
+  if (!iso) return false;
+  const d = new Date(iso);
+  const now = new Date();
+  return d.toDateString() === now.toDateString();
+}
+
+export type PracticeStatusKind =
+  | "not_practiced"
+  | "in_progress"
+  | "practiced"
+  | "practiced_today";
+
+export function senderPracticeStatus(lesson: Lesson): {
+  kind: PracticeStatusKind;
+  label: string;
+} {
+  if (lesson.practicedAt) {
+    if (practicedToday(lesson.practicedAt)) {
+      return { kind: "practiced_today", label: "Practiced today" };
+    }
+    return { kind: "practiced", label: "Practiced" };
+  }
+  const progress = lesson.practiceProgress ?? 0;
+  if (progress > 0 && progress < 100) {
+    return { kind: "in_progress", label: "In progress" };
+  }
+  return { kind: "not_practiced", label: "Not practiced yet" };
+}

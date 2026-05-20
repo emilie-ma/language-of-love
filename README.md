@@ -14,8 +14,8 @@ A couple-focused language exchange app: one partner opens a Snapchat-style camer
    - Mid-low: a minimal text-only cue (8–18 words, ~1.5–2 lines) in the language being spoken, with a smaller italic hint in the recorder's native language; inline `↻` re-rolls the current phrase (tone rotates: tender → conversational → playful).
    - 🎲 Ideas sheet: `Surprise me` (re-rolls with tone rotation) plus 16 diverse text-only seeds (everyday couple talk, not only romance), and a "Write your own" tab.
    - Bottom: circular record button. After each segment, **✕ Redo** / **✓ Keep** — camera stays live; nothing auto-commits on stop. On ✓, cue fades to the **next prefetched phrase** automatically. After all four ✓, story-review opens.
-5. **Lessons** (`/lessons`) — Inbox: lessons **you sent** show “Sent to {partner}” (preview only); lessons **from your partner** show “Practice”. After Send you land here with a toast — you never auto-open practice on your own recording.
-6. **Practice** (`/practice/[lessonId]`) — **Recipient only**: Duolingo-style drills with a mini video of your partner’s face and a single **↻ Replay** control per phrase (one recorded clip ↔ one phrase).
+5. **Lessons** (`/lessons`) — Diary-style journal: only **sent** lessons appear (nothing is listed until Send succeeds). Cards show `{partner} · this morning` plus a phrase excerpt — no “Freeform” topic pills. Senders see a practice dot (**Not practiced yet** / **In progress** / **Practiced today**); recipients see **Practice** or **Practiced ✓**.
+6. **Practice** (`/practice/[lessonId]`) — **Recipient only**: Duolingo-style drills with a mini video of your partner’s face and **↻ Replay** per phrase. **Mandarin lessons** add a word-level breakdown row (`today` → 今天 (jīn tiān)) with tappable chips on repeat drills; **简体 / 繁體** toggle on record and practice.
 
 Sessions are stored in **localStorage** on each device; lessons sync via **API** (in-memory on the server for MVP). Translations are cached on the lesson after first fetch via `PATCH /api/lessons/[id]`.
 
@@ -38,8 +38,15 @@ Tone mix for AI/static cues: ~40% tender, ~40% everyday conversational ("How was
 |----------|---------|
 | `POST /api/cue-suggestion` | One cue + native hint; accepts `tone` / `style` (`tender` \| `conversational` \| `playful`) |
 | `POST /api/cue-batch` | Prefetch N cues (default 4) for instant phrase transitions |
+| `POST /api/phrase-breakdown` | Word-level glosses + pinyin for Mandarin phrases (AI or static fallback) |
 
 Shared static pool and dice seeds live in `lib/prompts.ts`. Hints use `speakerNative`, not a random language.
+
+### Mandarin breakdown & Chinese variants
+
+- On `/record`, when **Speaking** is Mandarin, the language sheet offers **Simplified (简体)** vs **Traditional (繁體)**. Preference is stored in `localStorage` (`lol_chinese_variant`) and saved on each lesson.
+- On `/practice`, Chinese lessons fetch breakdowns in one batch, cache on the lesson via `PATCH /api/lessons/[id]`, and show horizontal word chips under the phrase.
+- Completing practice sets `practicedAt` on the server so the sender’s journal refreshes with practice status.
 
 ## Local development
 
@@ -65,9 +72,11 @@ Live transcription uses the browser Web Speech API (`webkitSpeechRecognition` in
 7. Repeat until four ✓ — review modal opens automatically.
 8. Bottom nav: only **Record** and **Lessons**. `/home` redirects to Record.
 9. Window B: join via invite → lands on `/record`. Invite chip disappears in Window A.
-10. Window A: lesson card says **Sent to** partner; opens preview, not drills.
-11. Window B: same lesson says **From {name} · Practice** — drills play partner video on ↻ Replay.
-12. Older 3–5 segment or single-clip lessons still play (timestamp seek fallback).
+10. Window A: set **Speaking: Mandarin** → choose **简体** or **繁體** in the language sheet → record four phrases → Send.
+11. Window A: journal card shows partner name + **Not practiced yet** (hollow dot); opens preview, not drills.
+12. Window B: card shows **From {name} · Practice** — drills show word breakdown (`gloss` · hanzi (pinyin)); tap chips on repeat drills; toggle 简体/繁體 on practice.
+13. Window B: finish practice → Window A refreshes `/lessons` → **Practiced today** (green dot).
+14. Older lessons without breakdown still practice normally (translations + video only).
 
 ## Build
 

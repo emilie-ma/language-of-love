@@ -2,12 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import CoupleGuard from "../components/CoupleGuard";
 import { JournalCard, JournalRow } from "../components/JournalCard";
 import {
-  getLessonProgress,
   getMember,
   getPartner,
   mergeLessons,
@@ -52,30 +51,6 @@ function groupByDay(lessons: Lesson[]): Group[] {
   return [...map.values()].sort((a, b) => b.sortKey - a.sortKey);
 }
 
-function statusForLesson(
-  lesson: Lesson,
-  isAuthor: boolean,
-  partnerName: string | undefined,
-) {
-  if (isAuthor) {
-    return {
-      kind: "sent" as const,
-      label: `Sent to ${partnerName ?? "your partner"}`,
-    };
-  }
-  const progress = getLessonProgress(lesson.id);
-  if (progress > 0) {
-    return { kind: "played" as const, label: "Practiced" };
-  }
-  return {
-    kind: "new" as const,
-    label:
-      lesson.kind === "starter"
-        ? "New welcome lesson"
-        : `From ${lesson.createdBy} · Practice`,
-  };
-}
-
 function LessonsContent() {
   const { state } = useCouple();
   const searchParams = useSearchParams();
@@ -91,27 +66,28 @@ function LessonsContent() {
         searchParams.get("partner") ??
         partner?.name ??
         "your partner";
-      setSentToast(`Sent to ${name}!`);
+      setSentToast(`Your lesson is with ${name} 💌`);
       const t = window.setTimeout(() => setSentToast(null), 4000);
       return () => window.clearTimeout(t);
     }
   }, [searchParams, partner?.name]);
 
-  useEffect(() => {
+  const refreshLessons = useCallback(async () => {
     if (!state) return;
-    const load = async () => {
-      try {
-        const res = await fetch(
-          `/api/lessons?coupleId=${state.session.coupleId}`,
-        );
-        const data = await res.json();
-        setLessons(mergeLessons(state.session.coupleId, data.lessons ?? []));
-      } catch {
-        setLessons(mergeLessons(state.session.coupleId, []));
-      }
-    };
-    load();
+    try {
+      const res = await fetch(
+        `/api/lessons?coupleId=${state.session.coupleId}`,
+      );
+      const data = await res.json();
+      setLessons(mergeLessons(state.session.coupleId, data.lessons ?? []));
+    } catch {
+      setLessons(mergeLessons(state.session.coupleId, []));
+    }
   }, [state]);
+
+  useEffect(() => {
+    refreshLessons();
+  }, [refreshLessons]);
 
   const groups = useMemo(() => groupByDay(lessons), [lessons]);
   const firstGroupLabel = groups[0]?.label ?? "Today";
@@ -133,8 +109,9 @@ function LessonsContent() {
 
         {lessons.length === 0 ? (
           <p className="journal-empty">
-            Nothing here yet — record a tiny clip and it&apos;ll land here for
-            {partner ? ` ${partner.name}` : " your partner"}.
+            Your shared journal is empty — record a tiny clip and it&apos;ll
+            appear here once you send it
+            {partner ? ` to ${partner.name}` : ""}.
           </p>
         ) : (
           groups.map((group, gi) => (
@@ -145,7 +122,6 @@ function LessonsContent() {
               <div className="journal-timeline">
                 {group.items.map((l) => {
                   const author = isLessonAuthor(l, state);
-                  const status = statusForLesson(l, author, partner?.name);
                   const href = author
                     ? `/practice/${l.id}?preview=1`
                     : `/practice/${l.id}`;
@@ -153,11 +129,13 @@ function LessonsContent() {
                     <JournalRow key={l.id} lesson={l}>
                       <JournalCard
                         lesson={l}
-                        status={status}
-                        href={href}
-                        fromLabel={
-                          author ? undefined : `From ${l.createdBy}`
+                        role={author ? "author" : "recipient"}
+                        displayName={
+                          author
+                            ? (partner?.name ?? "your partner")
+                            : `From ${l.createdBy}`
                         }
+                        href={href}
                       />
                     </JournalRow>
                   );

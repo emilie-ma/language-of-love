@@ -1,25 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import {
+  formatDiaryTime,
+  lessonExcerpt,
+  senderPracticeStatus,
+} from "@/lib/lesson-utils";
+import { getLessonProgress } from "@/lib/couple-client";
 import type { Lesson } from "@/lib/types";
-import { topicColor, topicById } from "@/lib/topics";
 
-type Status =
-  | { kind: "new"; label: string }
-  | { kind: "played"; label: string }
-  | { kind: "waiting"; label: string }
-  | { kind: "sent"; label: string };
+export type JournalCardRole = "author" | "recipient";
 
 export interface JournalCardProps {
   lesson: Lesson;
-  /** What status footer to render below the body. */
-  status: Status;
+  role: JournalCardRole;
+  /** Partner or author display name for the diary line. */
+  displayName: string;
   /** Where the card links to. Defaults to /practice/{id}. */
   href?: string;
-  /** Optional eyebrow above excerpt (e.g. "From Alex"). */
-  fromLabel?: string;
-  /** Cap excerpt to N characters before ellipsis. Default 110. */
-  excerptMax?: number;
 }
 
 function initialFor(name: string | undefined): string {
@@ -27,85 +25,66 @@ function initialFor(name: string | undefined): string {
   return name.trim()[0]?.toUpperCase() ?? "·";
 }
 
-function formatTime(iso: string): string {
+function formatClock(iso: string): string {
   const d = new Date(iso);
-  const now = new Date();
-  const sameDay = d.toDateString() === now.toDateString();
-  if (sameDay) {
-    return d
-      .toLocaleTimeString(undefined, {
-        hour: "numeric",
-        minute: "2-digit",
-      })
-      .replace(/^0/, "");
-  }
-  const diffMs = now.getTime() - d.getTime();
-  const days = Math.round(diffMs / (1000 * 60 * 60 * 24));
-  if (days <= 1) return "1d ago";
-  if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function excerptFor(lesson: Lesson, max: number): string {
-  if (lesson.notes) return lesson.notes;
-  const first = lesson.phrases?.[0] ?? lesson.script?.[0] ?? "";
-  if (!first) return "";
-  return first.length > max ? first.slice(0, max - 1).trimEnd() + "…" : first;
+  return d
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    .replace(/^0/, "");
 }
 
 export function JournalCard({
   lesson,
-  status,
+  role,
+  displayName,
   href,
-  fromLabel,
-  excerptMax = 110,
 }: JournalCardProps) {
-  const topic = topicById(lesson.topic);
-  const color = topicColor(lesson.kind === "starter" ? "starter" : lesson.topic);
-  const excerpt = excerptFor(lesson, excerptMax);
+  const excerpt = lessonExcerpt(lesson);
   const target = href ?? `/practice/${lesson.id}`;
   const thumbSrc =
     lesson.segments?.[0]?.videoBase64 ?? lesson.videoDataUrl ?? null;
+  const diaryWhen = formatDiaryTime(lesson.createdAt);
+  const headline = `${displayName} · ${diaryWhen}`;
+
+  let statusLabel = "";
+  let statusKind = "muted";
+  if (role === "author") {
+    const st = senderPracticeStatus(lesson);
+    statusLabel = st.label;
+    statusKind = st.kind;
+  } else {
+    const progress = getLessonProgress(lesson.id);
+    const done =
+      Boolean(lesson.practicedAt) ||
+      progress >= (lesson.phrases?.length ?? lesson.script?.length ?? 1);
+    if (done) {
+      statusLabel = "Practiced ✓";
+      statusKind = "practiced";
+    } else if (progress > 0 || (lesson.practiceProgress ?? 0) > 0) {
+      statusLabel = "Continue practice";
+      statusKind = "in_progress";
+    } else {
+      statusLabel = "Practice";
+      statusKind = "cta";
+    }
+  }
+
+  const phraseTag =
+    lesson.phrases?.length > 0
+      ? `${lesson.phrases.length} phrase${lesson.phrases.length === 1 ? "" : "s"}`
+      : null;
+
   return (
     <Link href={target} className="journal-card">
-      <div className="journal-card-head">
+      <div className="journal-card-top">
         <div className="journal-avatar" aria-hidden>
-          {initialFor(lesson.createdBy)}
+          {initialFor(displayName)}
         </div>
-        <span className="journal-card-head-spacer" aria-hidden />
-        <span
-          className="journal-pill"
-          style={{ background: color.bg, color: color.fg }}
-        >
-          <span className="pill-emoji" aria-hidden>
-            {lesson.kind === "starter" ? "💌" : topic?.emoji ?? "✨"}
-          </span>
-          <span>
-            {lesson.kind === "starter" ? "Welcome" : topic?.label ?? "Lesson"}
-          </span>
-        </span>
-      </div>
-
-      {fromLabel ? (
-        <p className="journal-from">{fromLabel}</p>
-      ) : null}
-
-      {excerpt ? (
-        lesson.notes ? (
-          <p className="journal-note">“{excerpt}”</p>
-        ) : (
-          <p className="journal-body">{excerpt}</p>
-        )
-      ) : (
-        <p className="journal-body placeholder">
-          {lesson.phrases.length} phrase
-          {lesson.phrases.length === 1 ? "" : "s"} to practice
-        </p>
-      )}
-
-      <div className="journal-thumbs">
+        <div className="journal-card-meta">
+          <p className="journal-headline">{headline}</p>
+          <p className="journal-clock">{formatClock(lesson.createdAt)}</p>
+        </div>
         {thumbSrc ? (
-          <div className="journal-thumb">
+          <div className="journal-thumb journal-thumb-inline">
             <video
               src={`${thumbSrc}#t=0.1`}
               muted
@@ -118,15 +97,28 @@ export function JournalCard({
             </span>
           </div>
         ) : (
-          <div className="journal-thumb" aria-hidden>
+          <div className="journal-thumb journal-thumb-inline placeholder" aria-hidden>
             <span>💌</span>
           </div>
         )}
       </div>
 
-      <div className={`journal-status ${status.kind}`}>
-        <span className="dot" aria-hidden />
-        <span>{status.label}</span>
+      {excerpt ? (
+        lesson.notes?.trim() ? (
+          <p className="journal-note">“{excerpt}”</p>
+        ) : (
+          <p className="journal-body">{excerpt}</p>
+        )
+      ) : (
+        <p className="journal-body placeholder">Open to listen</p>
+      )}
+
+      <div className="journal-card-foot">
+        {phraseTag ? (
+          <span className="journal-soft-tag">{phraseTag}</span>
+        ) : null}
+        <span className={`journal-practice-dot ${statusKind}`} aria-hidden />
+        <span className={`journal-status-line ${statusKind}`}>{statusLabel}</span>
       </div>
     </Link>
   );
@@ -139,9 +131,13 @@ export function JournalRow({
   lesson: Lesson;
   children: React.ReactNode;
 }) {
+  const d = new Date(lesson.createdAt);
+  const clock = d
+    .toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    .replace(/^0/, "");
   return (
     <div className="journal-row">
-      <div className="journal-time">{formatTime(lesson.createdAt)}</div>
+      <div className="journal-time">{clock}</div>
       {children}
     </div>
   );

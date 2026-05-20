@@ -330,8 +330,16 @@ export function buildCueAnthropicPrompt(opts: {
   sameLang: boolean;
   tone: CueTone;
   topicHint?: string;
+  /** When cue language is Mandarin — simplified or traditional hanzi. */
+  chineseVariant?: "simplified" | "traditional";
 }): string {
-  const { cueLang, hintLang, sameLang, tone, topicHint } = opts;
+  const { cueLang, hintLang, sameLang, tone, topicHint, chineseVariant } = opts;
+  const chineseRule =
+    chineseVariant === "traditional"
+      ? "- Use Traditional Chinese characters (繁體) for the cue."
+      : chineseVariant === "simplified"
+        ? "- Use Simplified Chinese characters (简体) for the cue."
+        : "";
   const hintInstruction = sameLang
     ? `- Hint: return an empty string for "hint" — the recorder reads the cue language natively.`
     : `- Hint language: ${hintLang} (a short translation of the cue, 8-14 words). The hint MUST be written in ${hintLang} — do not return a hint in any other language.`;
@@ -347,7 +355,7 @@ Constraints:
 ${hintInstruction}
 - Wholesome couple talk — not crude.
 - Avoid greetings like "Hi" or "Hello".
-${topicHint ? `- ${topicHint}` : ""}
+${chineseRule ? `${chineseRule}\n` : ""}${topicHint ? `- ${topicHint}` : ""}
 
 Return ONLY a JSON object: { "cue": string, "hint": string }`;
 }

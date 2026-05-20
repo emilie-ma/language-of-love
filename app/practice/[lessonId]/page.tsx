@@ -14,9 +14,17 @@ import AppShell from "../../components/AppShell";
 import CoupleGuard from "../../components/CoupleGuard";
 import "./practice.css";
 import {
+  getChineseVariant,
+  isChineseLang,
+  setChineseVariant,
+  toChineseVariant,
+  type ChineseVariant,
+} from "@/lib/chinese";
+import {
   bumpStreak,
   getCachedLessons,
   getLessonProgress,
+  getMember,
   getPartner,
   mergeLessons,
   setLessonProgress,
@@ -36,6 +44,7 @@ import type {
   LessonSegment,
   PhraseEntry,
   TranscriptSegment,
+  WordBreakdown,
 } from "@/lib/types";
 
 type DrillType = "listen" | "blank" | "repeat" | "build" | "transcribe";
@@ -229,6 +238,30 @@ function PracticeContent() {
   const bankRef = useRef<HTMLDivElement | null>(null);
   const [translations, setTranslations] = useState<string[] | null>(null);
   const [translating, setTranslating] = useState(false);
+  const [viewVariant, setViewVariant] = useState<ChineseVariant>("simplified");
+  const [breakdownLoading, setBreakdownLoading] = useState(false);
+  const [activeWordIdx, setActiveWordIdx] = useState<number | null>(null);
+
+  const patchLesson = useCallback(
+    async (body: Record<string, unknown>) => {
+      if (!lesson || !state) return;
+      try {
+        const r = await fetch(`/api/lessons/${lesson.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const data = await r.json();
+        if (data?.lesson) {
+          mergeLessons(state.session.coupleId, [data.lesson]);
+          setLesson(data.lesson);
+        }
+      } catch {
+        // ignore
+      }
+    },
+    [lesson, state],
+  );
 
   useEffect(() => {
     if (!state) return;
@@ -294,6 +327,58 @@ function PracticeContent() {
   const isAuthor =
     lesson && state ? isLessonAuthor(lesson, state) : false;
   const current = drills[step];
+  const isChineseLesson = lesson ? isChineseLang(lesson.phraseLang) : false;
+
+  useEffect(() => {
+    if (!lesson) return;
+    setViewVariant(lesson.chineseVariant ?? getChineseVariant());
+  }, [lesson?.id, lesson?.chineseVariant]);
+
+  useEffect(() => {
+    if (!lesson || isAuthor || !isChineseLesson || !state) return;
+    const entries = entriesFor(lesson);
+    if (entries.every((e) => e.breakdown?.length)) return;
+
+    let cancelled = false;
+    const phrases = entries.map((e) => e.text);
+    const run = async () => {
+      setBreakdownLoading(true);
+      try {
+        const me = getMember(state);
+        const r = await fetch("/api/phrase-breakdown", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phrases,
+            spokenLang: lesson.phraseLang ?? "zh",
+            learnerNative: lesson.glossLang ?? me?.speaks ?? "en",
+            chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
+          }),
+        });
+        const data = await r.json();
+        if (cancelled) return;
+        const breakdowns: WordBreakdown[][] = Array.isArray(data.breakdowns)
+          ? data.breakdowns
+          : [];
+        if (!breakdowns.length) return;
+
+        const phraseEntries = entries.map((e, i) => ({
+          breakdown: breakdowns[i] ?? e.breakdown,
+          chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
+        }));
+
+        await patchLesson({ phraseEntries });
+      } catch {
+        // static-lesson still works without breakdown
+      } finally {
+        if (!cancelled) setBreakdownLoading(false);
+      }
+    };
+    run();
+    return () => {
+      cancelled = true;
+    };
+  }, [lesson, isAuthor, isChineseLesson, state, patchLesson]);
 
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
@@ -311,12 +396,24 @@ function PracticeContent() {
       setDone(true);
       bumpStreak();
       setLessonProgress(lessonId, drills.length);
+      patchLesson({
+        practicedAt: new Date().toISOString(),
+        practiceProgress: 100,
+      });
     } else {
       const next = step + 1;
       setStep(next);
       setLessonProgress(lessonId, next);
+      const progress = Math.round(((next + 1) / drills.length) * 100);
+      if (progress > 0 && progress < 100) {
+        patchLesson({ practiceProgress: progress });
+      }
     }
-  }, [drills.length, step, lessonId]);
+  }, [drills.length, step, lessonId, patchLesson]);
+
+  useEffect(() => {
+    setActiveWordIdx(null);
+  }, [step]);
 
   useEffect(() => {
     if (!done || !lesson || translations || translating) return;
@@ -439,16 +536,27 @@ function PracticeContent() {
 
           <div className="gloss-list">
             <div className="section-label">All phrases</div>
-            {phrasesForDone.map((p, i) => (
-              <div key={i} className="gloss-row">
-                <div className="gloss-phrase">{p}</div>
-                <div className="gloss-translation">
-                  {translating
-                    ? "Translating…"
-                    : translations?.[i] ?? "—"}
+            {phrasesForDone.map((p, i) => {
+              const entry = lesson.phraseEntries?.[i];
+              const breakdown = entry?.breakdown;
+              return (
+                <div key={i} className="gloss-row">
+                  <div className="gloss-phrase">{p}</div>
+                  {isChineseLesson && breakdown?.length ? (
+                    <PhraseBreakdown
+                      words={breakdown}
+                      viewVariant={viewVariant}
+                      compact
+                    />
+                  ) : null}
+                  <div className="gloss-translation">
+                    {translating
+                      ? "Translating…"
+                      : translations?.[i] ?? "—"}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           <Link
@@ -492,7 +600,8 @@ function PracticeContent() {
         <div className="prac-lesson-meta">
           <div className="prac-lesson-name">{lesson.createdBy}</div>
           <div className="prac-lesson-topic">
-            {lesson.kind === "starter" ? "💌 Welcome" : lesson.topicLabel}
+            {lesson.phrases.length} phrase
+            {lesson.phrases.length === 1 ? "" : "s"}
           </div>
         </div>
       </div>
@@ -501,6 +610,32 @@ function PracticeContent() {
         <div className="prac-info-chip" onClick={() => setShowSourceInfo(false)}>
           Phrases came from your cues — your browser didn&apos;t transcribe
           audio. Tap to dismiss.
+        </div>
+      )}
+
+      {isChineseLesson && (
+        <div className="prac-variant-bar">
+          <span className="prac-variant-label">Characters</span>
+          <button
+            type="button"
+            className={`prac-variant-btn ${viewVariant === "simplified" ? "active" : ""}`}
+            onClick={() => {
+              setViewVariant("simplified");
+              setChineseVariant("simplified");
+            }}
+          >
+            简体
+          </button>
+          <button
+            type="button"
+            className={`prac-variant-btn ${viewVariant === "traditional" ? "active" : ""}`}
+            onClick={() => {
+              setViewVariant("traditional");
+              setChineseVariant("traditional");
+            }}
+          >
+            繁體
+          </button>
         </div>
       )}
 
@@ -528,6 +663,11 @@ function PracticeContent() {
         setFeedback={setFeedback}
         setFeedbackMsg={setFeedbackMsg}
         advance={advance}
+        isChineseLesson={isChineseLesson}
+        viewVariant={viewVariant}
+        breakdownLoading={breakdownLoading}
+        activeWordIdx={activeWordIdx}
+        setActiveWordIdx={setActiveWordIdx}
       />
     </div>
   );
@@ -566,11 +706,11 @@ function SentPreview({
           ‹ Back
         </button>
         <h1>
-          Sent to <em>{partnerName}</em>
+          Your <em>lesson</em>
         </h1>
         <p>
-          Waiting for {partnerName} to practice. They&apos;ll see your face and
-          hear how you say each phrase.
+          {partnerName} can practice when they&apos;re ready — you&apos;ll see
+          when they&apos;ve listened.
         </p>
         {current ? (
           <div className="sent-preview-video-wrap">
@@ -636,6 +776,11 @@ interface PracticeViewProps {
   setFeedback: (s: "correct" | "wrong" | null) => void;
   setFeedbackMsg: (s: string) => void;
   advance: () => void;
+  isChineseLesson: boolean;
+  viewVariant: ChineseVariant;
+  breakdownLoading: boolean;
+  activeWordIdx: number | null;
+  setActiveWordIdx: (n: number | null) => void;
 }
 
 function PracticeView(props: PracticeViewProps) {
@@ -663,7 +808,16 @@ function PracticeView(props: PracticeViewProps) {
     setFeedback,
     setFeedbackMsg,
     advance,
+    isChineseLesson,
+    viewVariant,
+    breakdownLoading,
+    activeWordIdx,
+    setActiveWordIdx,
   } = props;
+
+  const breakdown = drill?.entry.breakdown;
+  const showBreakdown =
+    isChineseLesson && (breakdown?.length || breakdownLoading);
 
   if (!drill) {
     return (
@@ -845,6 +999,27 @@ function PracticeView(props: PracticeViewProps) {
           audioAvailable={audioAvailable}
         />
 
+        {showBreakdown ? (
+          <div className="prac-phrase-block">
+            <div className="prac-phrase-main">{drill.phrase}</div>
+            {breakdownLoading && !breakdown?.length ? (
+              <p className="prac-breakdown-loading">Loading word breakdown…</p>
+            ) : breakdown?.length ? (
+              <PhraseBreakdown
+                words={breakdown}
+                viewVariant={viewVariant}
+                activeIndex={
+                  drill.type === "repeat" ? activeWordIdx : null
+                }
+                onWordTap={(idx) =>
+                  setActiveWordIdx(activeWordIdx === idx ? null : idx)
+                }
+                highlightRepeat={drill.type === "repeat"}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
         <div className="prac-drill-area">
           {drill.type === "build" && drill.chips && (
             <div className="drill-build">
@@ -971,8 +1146,16 @@ function PracticeView(props: PracticeViewProps) {
           {drill.type === "repeat" && (
             <div className="drill-repeat">
               <div className="prac-prompt">Say it out loud</div>
-              <div className="prac-phrase-bubble">{drill.phrase}</div>
-              <p className="drill-note">When you&apos;re ready, hit continue.</p>
+              {!showBreakdown ? (
+                <div className="prac-phrase-bubble">{drill.phrase}</div>
+              ) : (
+                <p className="drill-note">
+                  Tap each word below, then say the phrase aloud.
+                </p>
+              )}
+              {!showBreakdown ? (
+                <p className="drill-note">When you&apos;re ready, hit continue.</p>
+              ) : null}
             </div>
           )}
         </div>
@@ -1134,6 +1317,52 @@ function MiniPlayer({
       >
         ↻ Replay
       </button>
+    </div>
+  );
+}
+
+function PhraseBreakdown({
+  words,
+  viewVariant,
+  activeIndex = null,
+  onWordTap,
+  highlightRepeat = false,
+  compact = false,
+}: {
+  words: WordBreakdown[];
+  viewVariant: ChineseVariant;
+  activeIndex?: number | null;
+  onWordTap?: (idx: number) => void;
+  highlightRepeat?: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <div
+      className={`phrase-breakdown ${compact ? "compact" : ""} ${highlightRepeat ? "tappable" : ""}`}
+      role="list"
+    >
+      {words.map((w, i) => {
+        const hanzi = toChineseVariant(w.hanzi, viewVariant);
+        const active = activeIndex === i;
+        const Tag = onWordTap ? "button" : "div";
+        return (
+          <Tag
+            key={`${w.gloss}-${i}`}
+            type={onWordTap ? "button" : undefined}
+            className={`breakdown-chip ${active ? "active" : ""}`}
+            onClick={onWordTap ? () => onWordTap(i) : undefined}
+            role="listitem"
+          >
+            <span className="breakdown-gloss">{w.gloss}</span>
+            <span className="breakdown-zh">
+              <span className="breakdown-hanzi">{hanzi}</span>
+              {w.pinyin ? (
+                <span className="breakdown-pinyin"> ({w.pinyin})</span>
+              ) : null}
+            </span>
+          </Tag>
+        );
+      })}
     </div>
   );
 }

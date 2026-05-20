@@ -57,6 +57,7 @@ export async function POST(request: Request) {
     createdBy,
     authorMemberId,
     createdByRole,
+    chineseVariant,
   } = body as {
     coupleId: string;
     topic: string;
@@ -73,6 +74,7 @@ export async function POST(request: Request) {
     createdBy: string;
     authorMemberId?: string;
     createdByRole: CoupleRole;
+    chineseVariant?: "simplified" | "traditional";
   };
 
   const couple = getCouple(coupleId);
@@ -180,7 +182,10 @@ export async function POST(request: Request) {
     id: generateId("lesson"),
     coupleId,
     topic,
-    topicLabel: topic === "freeform" ? "Freeform" : topicLabel(topic),
+    topicLabel:
+      topic === "freeform"
+        ? `${phrases.length} phrase${phrases.length === 1 ? "" : "s"}`
+        : topicLabel(topic),
     script: script ?? [],
     cues: cues?.length ? cues : undefined,
     phrases,
@@ -201,6 +206,8 @@ export async function POST(request: Request) {
     createdByRole,
     createdAt: new Date().toISOString(),
     kind: "video",
+    chineseVariant:
+      chineseVariant === "traditional" ? "traditional" : "simplified",
   };
 
   saveLesson(lesson);

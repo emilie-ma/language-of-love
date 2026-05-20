@@ -92,6 +92,90 @@
 }
 .journal-card:active { transform: scale(0.99); }
 
+.journal-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.journal-card-meta {
+  flex: 1;
+  min-width: 0;
+}
+.journal-headline {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.1px;
+  line-height: 1.3;
+}
+.journal-clock {
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+.journal-thumb-inline {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  margin-top: 0;
+}
+.journal-thumb-inline.placeholder {
+  font-size: 16px;
+}
+.journal-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  flex-wrap: wrap;
+}
+.journal-soft-tag {
+  font-size: 11px;
+  color: var(--text-faint);
+  background: var(--bg-journal);
+  padding: 3px 8px;
+  border-radius: var(--pill-radius);
+}
+.journal-practice-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1.5px solid var(--text-faint);
+  background: transparent;
+}
+.journal-practice-dot.practiced_today,
+.journal-practice-dot.practiced {
+  border-color: #5CC88A;
+  background: #5CC88A;
+}
+.journal-practice-dot.in_progress {
+  border-color: #C9A227;
+  background: #C9A227;
+}
+.journal-practice-dot.cta {
+  border-color: #C44A6A;
+  background: #E85A8A;
+}
+.journal-status-line {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.journal-status-line.practiced_today,
+.journal-status-line.practiced {
+  color: #3d8f5c;
+}
+.journal-status-line.in_progress {
+  color: #9a7b1a;
+}
+.journal-status-line.cta {
+  color: #C44A6A;
+  font-weight: 600;
+}
+
 .journal-card-head {
   display: flex;
   align-items: center;

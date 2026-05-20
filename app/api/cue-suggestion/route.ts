@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { normalizeChineseVariant, isChineseLang } from "@/lib/chinese";
 import { langName } from "@/lib/languages";
 import {
   type CueTone,
@@ -15,6 +16,7 @@ interface Body {
   /** tender | conversational | playful — rotates on Surprise me */
   tone?: CueTone;
   style?: CueTone;
+  chineseVariant?: "simplified" | "traditional";
 }
 
 interface Suggestion {
@@ -55,12 +57,16 @@ export async function POST(request: Request) {
       ? `Avoid repeating these recent themes: ${recentTopics.slice(0, 3).join(", ")}.`
       : "";
 
+  const chineseVariant = isChineseLang(partnerLearningCode)
+    ? normalizeChineseVariant(body.chineseVariant)
+    : undefined;
   const prompt = buildCueAnthropicPrompt({
     cueLang,
     hintLang,
     sameLang,
     tone,
     topicHint,
+    chineseVariant,
   });
 
   try {

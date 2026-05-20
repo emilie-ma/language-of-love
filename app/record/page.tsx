@@ -34,6 +34,12 @@ import {
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
+import {
+  getChineseVariant,
+  isChineseLang,
+  setChineseVariant,
+  type ChineseVariant,
+} from "@/lib/chinese";
 import { RECORD_LANGUAGES, langName } from "@/lib/languages";
 import {
   INSPO_SEEDS,
@@ -117,6 +123,13 @@ function RecordContent() {
   const [reviewIdx, setReviewIdx] = useState(0);
 
   const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [chineseVariant, setChineseVariantState] = useState<ChineseVariant>(
+    "simplified",
+  );
+
+  useEffect(() => {
+    setChineseVariantState(getChineseVariant());
+  }, []);
   // When set, this is a tap-a-seed override that displays as the cue. We keep
   // it separate from `cues` so the user can clear it without re-fetching.
   const [seedCue, setSeedCue] = useState<string | null>(null);
@@ -150,6 +163,9 @@ function RecordContent() {
           partnerLearning: effectiveSpoken,
           speakerNative: hintLanguage,
           count: LESSON_PHRASE_COUNT,
+          ...(isChineseLang(effectiveSpoken)
+            ? { chineseVariant }
+            : {}),
         }),
       });
       const data = (await res.json()) as { cues?: CueSuggestion[] };
@@ -163,7 +179,7 @@ function RecordContent() {
     } finally {
       setQueueLoading(false);
     }
-  }, [me, effectiveSpoken, hintLanguage]);
+  }, [me, effectiveSpoken, hintLanguage, chineseVariant]);
 
   const fetchSingleCue = useCallback(
     async (index: number, tone: CueTone) => {
@@ -177,6 +193,9 @@ function RecordContent() {
             partnerLearning: effectiveSpoken,
             speakerNative: hintLanguage,
             tone,
+            ...(isChineseLang(effectiveSpoken)
+              ? { chineseVariant }
+              : {}),
           }),
         });
         const data = (await res.json()) as Partial<CueSuggestion> & {
@@ -198,7 +217,7 @@ function RecordContent() {
         setQueueLoading(false);
       }
     },
-    [me, effectiveSpoken, hintLanguage],
+    [me, effectiveSpoken, hintLanguage, chineseVariant],
   );
 
   const rerollCurrentPhrase = useCallback(async () => {
@@ -432,6 +451,9 @@ function RecordContent() {
           createdBy: me.name,
           authorMemberId: me.id,
           createdByRole: me.role,
+          ...(isChineseLang(effectiveSpoken)
+            ? { chineseVariant }
+            : {}),
         }),
       });
       const data = await res.json();
@@ -955,6 +977,33 @@ function RecordContent() {
                 : ""}
               .
             </p>
+            {isChineseLang(effectiveSpoken) && (
+              <div className="chinese-variant-row">
+                <span className="chinese-variant-label">Characters</span>
+                <div className="chinese-variant-toggle">
+                  <button
+                    type="button"
+                    className={`variant-btn ${chineseVariant === "simplified" ? "active" : ""}`}
+                    onClick={() => {
+                      setChineseVariantState("simplified");
+                      setChineseVariant("simplified");
+                    }}
+                  >
+                    简体 Simplified
+                  </button>
+                  <button
+                    type="button"
+                    className={`variant-btn ${chineseVariant === "traditional" ? "active" : ""}`}
+                    onClick={() => {
+                      setChineseVariantState("traditional");
+                      setChineseVariant("traditional");
+                    }}
+                  >
+                    繁體 Traditional
+                  </button>
+                </div>
+              </div>
+            )}
             <div className="lang-chips lang-chips-full">
               {RECORD_LANGUAGES.map((lang) => (
                 <button
