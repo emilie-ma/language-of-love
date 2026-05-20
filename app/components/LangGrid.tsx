@@ -22,7 +22,7 @@ export default function LangGrid({
           onClick={() => onChange(l.code)}
         >
           <span>{l.flag}</span>
-          {l.name}
+          {l.displayName}
         </button>
       ))}
     </div>

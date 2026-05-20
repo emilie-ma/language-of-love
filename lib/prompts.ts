@@ -18,12 +18,15 @@ export function nextTone(prev?: CueTone): CueTone {
   return CUE_TONES[(i + 1) % CUE_TONES.length];
 }
 
+import { normalizeLangCode as normalizeLang } from "./languages";
+
 export type LangCode =
   | "en"
   | "es"
   | "fr"
   | "ko"
   | "zh"
+  | "ru"
   | "ja"
   | "pt"
   | "de"
@@ -45,6 +48,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Te amo mais a cada dia que passamos juntos",
     de: "Ich liebe dich jeden Tag ein bisschen mehr",
     it: "Ti amo di più ogni giorno che passiamo insieme",
+    ru: "Я люблю тебя с каждым днём, который мы проводим вместе",
   },
   {
     tone: "tender",
@@ -57,6 +61,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Você me deixa muito feliz só por ser quem é",
     de: "Du machst mich glücklich, nur weil du du bist",
     it: "Mi rendi felice solo per il fatto che sei te stesso",
+    ru: "Ты делаешь меня по-настоящему счастливым просто тем, кто ты есть",
   },
   {
     tone: "tender",
@@ -69,6 +74,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Sinto falta do seu rosto e mal posso esperar para te ver",
     de: "Ich vermisse dein Gesicht und kann es kaum erwarten, dich zu sehen",
     it: "Mi manca il tuo viso e non vedo l'ora di vederti",
+    ru: "Мне не хватает твоего лица, и я не могу дождаться встречи",
   },
   {
     tone: "tender",
@@ -81,6 +87,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Seu sorriso é a melhor parte do meu dia inteiro",
     de: "Dein Lächeln ist der beste Teil meines ganzen Tages",
     it: "Il tuo sorriso è la parte migliore della mia giornata",
+    ru: "Твоя улыбка — лучшая часть моего дня",
   },
   // conversational (priority)
   {
@@ -94,6 +101,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Como foi o seu dia? Quero ouvir tudo sobre ele",
     de: "Wie war dein Tag? Ich will alles darüber hören",
     it: "Com'è andata la tua giornata? Voglio sentire tutto",
+    ru: "Как прошёл твой день? Я хочу услышать об этом всё",
   },
   {
     tone: "conversational",
@@ -106,6 +114,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Já almoçou? Me conta o que você comeu hoje",
     de: "Hast du schon zu Mittag gegessen? Erzähl mir, was du hattest",
     it: "Hai già pranzato? Dimmi cosa hai mangiato oggi",
+    ru: "Ты уже пообедал? Расскажи, что ты ел сегодня",
   },
   {
     tone: "conversational",
@@ -118,6 +127,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "O que você está fazendo agora? Estou pensando em você",
     de: "Was machst du gerade? Ich habe an dich gedacht",
     it: "Cosa stai facendo adesso? Stavo pensando a te",
+    ru: "Что ты сейчас делаешь? Я думал о тебе",
   },
   {
     tone: "conversational",
@@ -130,6 +140,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Senti sua falta hoje — o que te deixou tão ocupado?",
     de: "Ich habe dich heute vermisst — was hat dich so beschäftigt?",
     it: "Mi sei mancato oggi — cosa ti ha tenuto così occupato?",
+    ru: "Я скучал по тебе сегодня — чем ты так занят?",
   },
   {
     tone: "conversational",
@@ -142,6 +153,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Você está cansado? Deveria descansar logo se puder",
     de: "Bist du müde? Du solltest bald ausruhen, wenn du kannst",
     it: "Sei stanco? Dovresti riposarti presto se puoi",
+    ru: "Ты устал? Тебе стоит отдохнуть, если можешь",
   },
   {
     tone: "conversational",
@@ -154,6 +166,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "O que te fez rir hoje? Quero ouvir essa história",
     de: "Was hat dich heute zum Lachen gebracht? Erzähl mir die Geschichte",
     it: "Cosa ti ha fatto ridere oggi? Voglio sentire quella storia",
+    ru: "Что заставило тебя смеяться сегодня? Хочу услышать эту историю",
   },
   {
     tone: "conversational",
@@ -166,6 +179,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Aconteceu algo chato hoje? Me conta sobre isso",
     de: "Ist heute etwas Ärgerliches passiert? Erzähl mir davon",
     it: "È successo qualcosa di fastidioso oggi? Raccontami",
+    ru: "Сегодня что-нибудь раздражало? Расскажи мне об этом",
   },
   {
     tone: "conversational",
@@ -178,6 +192,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Qual música não sai da sua cabeça ultimamente?",
     de: "Welches Lied geht dir in letzter Zeit nicht aus dem Kopf?",
     it: "Quale canzone ti è rimasta in testa ultimamente?",
+    ru: "Какая песня застряла у тебя в голове в последнее время?",
   },
   // playful / planning
   {
@@ -191,6 +206,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Vamos planejar algo divertido para este fim de semana juntos",
     de: "Lass uns etwas Lustiges für dieses Wochenende planen",
     it: "Organizziamo qualcosa di divertente per questo weekend insieme",
+    ru: "Давай спланируем что-то весёлое на эти выходные вместе",
   },
   {
     tone: "playful",
@@ -203,6 +219,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Tenho um elogio bobo para você — pronto para ouvir?",
     de: "Ich habe ein albernes Kompliment für dich — bereit?",
     it: "Ho un complimento sciocco per te — pronto ad ascoltarlo?",
+    ru: "У меня есть глупый комплимент — готов услышать?",
   },
   {
     tone: "playful",
@@ -215,6 +232,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Se pudéssemos pedir qualquer coisa agora, o que você escolheria?",
     de: "Wenn wir jetzt alles bestellen könnten, was würdest du nehmen?",
     it: "Se potessimo ordinare qualsiasi cosa adesso, cosa sceglieresti?",
+    ru: "Если бы мы могли заказать что угодно прямо сейчас, что бы ты выбрал?",
   },
   {
     tone: "playful",
@@ -227,6 +245,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     pt: "Me diga uma coisinha da qual você se orgulha hoje",
     de: "Sag mir eine kleine Sache, auf die du heute stolz bist",
     it: "Dimmi una piccola cosa di cui sei orgoglioso oggi",
+    ru: "Расскажи одну маленькую вещь, которой ты сегодня гордишься",
   },
 ];
 
@@ -251,19 +270,20 @@ export const INSPO_SEEDS: readonly string[] = [
 ];
 
 export function normalizeLangCode(code: string | undefined): LangCode {
-  const c = (code ?? "en").slice(0, 2).toLowerCase();
-  if (c === "zh") return "zh";
+  const norm = normalizeLang(code);
   if (
-    c === "en" ||
-    c === "es" ||
-    c === "fr" ||
-    c === "ko" ||
-    c === "ja" ||
-    c === "pt" ||
-    c === "de" ||
-    c === "it"
+    norm === "en" ||
+    norm === "es" ||
+    norm === "fr" ||
+    norm === "ko" ||
+    norm === "zh" ||
+    norm === "ru" ||
+    norm === "ja" ||
+    norm === "pt" ||
+    norm === "de" ||
+    norm === "it"
   ) {
-    return c;
+    return norm;
   }
   return "en";
 }
@@ -289,11 +309,9 @@ export function pickStaticPhrase(
     ? pool[Math.floor(Math.random() * pool.length)]
     : PHRASE_POOL[Math.floor(Math.random() * PHRASE_POOL.length)];
   const cue = entry[cueLang] ?? entry.en ?? "How was your day? Tell me everything.";
-  const supportedNative =
-    (speakerNative ?? "").slice(0, 2).toLowerCase() === hintLang;
   const hintRaw = entry[hintLang];
   const hint =
-    hintLang === cueLang || !hintRaw || !supportedNative ? "" : hintRaw;
+    hintLang === cueLang || !hintRaw ? "" : hintRaw;
   return { cue, hint };
 }
 

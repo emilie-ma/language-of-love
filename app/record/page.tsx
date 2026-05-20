@@ -34,7 +34,7 @@ import {
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
-import { langName } from "@/lib/languages";
+import { RECORD_LANGUAGES, langName } from "@/lib/languages";
 import {
   INSPO_SEEDS,
   LESSON_PHRASE_COUNT,
@@ -42,17 +42,6 @@ import {
   nextTone,
 } from "@/lib/prompts";
 
-const SUPPORTED_LANG_CODES: readonly string[] = [
-  "en",
-  "es",
-  "fr",
-  "ko",
-  "zh",
-  "ja",
-  "pt",
-  "de",
-  "it",
-];
 
 function clampTwoLines(text: string, perLine = 42): string {
   if (!text) return text;
@@ -78,6 +67,14 @@ function RecordContent() {
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
 
+  // Language the recorder speaks on camera — drives SR locale + cue language.
+  const defaultSpoken =
+    partner?.learning ?? me?.speaks ?? "en";
+  const [spokenLang, setSpokenLang] = useState<string | null>(null);
+  const effectiveSpoken = spokenLang ?? defaultSpoken;
+  // Hint line: recorder's native language from couple profile.
+  const hintLanguage = me?.speaks ?? "en";
+
   const {
     attachVideo,
     status,
@@ -98,7 +95,7 @@ function RecordContent() {
     removeSegment,
     resetSegments,
     finalize,
-  } = useCameraRecording();
+  } = useCameraRecording({ spokenLanguage: effectiveSpoken });
 
   const [topic, setTopic] = useState<TopicId>(initialTopic);
   const [cues, setCues] = useState<string[]>([]);
@@ -119,14 +116,6 @@ function RecordContent() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
 
-  // Language pill state.
-  // `spokenLang` is what the recorder will speak on camera — the SR locale and
-  // the cue language (== partner's learning language).
-  // `nativeLang` is the recorder's own native language — the hint language.
-  // Both default to the couple-session values but the user can override per
-  // recording from the EN → KO pill.
-  const [spokenLang, setSpokenLang] = useState<string | null>(null);
-  const [nativeLang, setNativeLang] = useState<string | null>(null);
   const [langSheetOpen, setLangSheetOpen] = useState(false);
   // When set, this is a tap-a-seed override that displays as the cue. We keep
   // it separate from `cues` so the user can clear it without re-fetching.
@@ -141,12 +130,6 @@ function RecordContent() {
 
   const isFreeform = topic === "freeform";
 
-  // The language the recorder will speak on camera. Defaults to their `speaks`
-  // (the language the partner is learning from them).
-  const effectiveSpoken = spokenLang ?? partner?.learning ?? me?.speaks ?? "en";
-  // The language used for the smaller italic hint line.
-  const effectiveNative = nativeLang ?? me?.speaks ?? "en";
-
   const phraseIndex = segments.length;
 
   const prefetchPhraseQueue = useCallback(async () => {
@@ -158,7 +141,7 @@ function RecordContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           partnerLearning: effectiveSpoken,
-          speakerNative: effectiveNative,
+          speakerNative: hintLanguage,
           count: LESSON_PHRASE_COUNT,
         }),
       });
@@ -173,7 +156,7 @@ function RecordContent() {
     } finally {
       setQueueLoading(false);
     }
-  }, [me, effectiveSpoken, effectiveNative]);
+  }, [me, effectiveSpoken, hintLanguage]);
 
   const fetchSingleCue = useCallback(
     async (index: number, tone: CueTone) => {
@@ -185,7 +168,7 @@ function RecordContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             partnerLearning: effectiveSpoken,
-            speakerNative: effectiveNative,
+            speakerNative: hintLanguage,
             tone,
           }),
         });
@@ -208,7 +191,7 @@ function RecordContent() {
         setQueueLoading(false);
       }
     },
-    [me, effectiveSpoken, effectiveNative],
+    [me, effectiveSpoken, hintLanguage],
   );
 
   const rerollCurrentPhrase = useCallback(async () => {
@@ -224,7 +207,7 @@ function RecordContent() {
     setRerollTone("conversational");
     prefetchPhraseQueue();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me, effectiveSpoken, effectiveNative]);
+  }, [me, effectiveSpoken, hintLanguage]);
 
   useEffect(() => {
     if (!me || seedCue) return;
@@ -287,7 +270,7 @@ function RecordContent() {
       setCueTranslations([]);
       return;
     }
-    if (effectiveSpoken === effectiveNative) {
+    if (effectiveSpoken === hintLanguage) {
       setCueTranslations(cues);
       return;
     }
@@ -300,7 +283,7 @@ function RecordContent() {
           body: JSON.stringify({
             phrases: cues,
             fromLang: effectiveSpoken,
-            toLang: effectiveNative,
+            toLang: hintLanguage,
           }),
         });
         const data = await res.json();
@@ -317,7 +300,7 @@ function RecordContent() {
     return () => {
       cancelled = true;
     };
-  }, [cues, me, effectiveSpoken, effectiveNative]);
+  }, [cues, me, effectiveSpoken, hintLanguage]);
 
   const handleSurpriseMe = async () => {
     setSeedCue(null);
@@ -447,7 +430,7 @@ function RecordContent() {
           // Persist what was actually spoken / which language the recorder
           // reads natively so /practice picks the right translation pair.
           phraseLang: effectiveSpoken,
-          glossLang: partner?.speaks ?? effectiveNative,
+          glossLang: partner?.speaks ?? hintLanguage,
           cueSuggestion: phraseQueue[0]?.cue,
           createdBy: me.name,
           createdByRole: me.role,
@@ -706,17 +689,11 @@ function RecordContent() {
             type="button"
             className="cam-lang-pill"
             onClick={() => setLangSheetOpen(true)}
-            aria-label="Change language"
-            title={`${langName(effectiveNative)} → ${langName(effectiveSpoken)}`}
+            aria-label={`Speaking language: ${langName(effectiveSpoken)}`}
+            title={`Speaking: ${langName(effectiveSpoken)}`}
           >
-            <span className="cam-lang-code">
-              {effectiveNative.slice(0, 2).toUpperCase()}
-            </span>
-            <span aria-hidden className="cam-lang-arrow">
-              →
-            </span>
-            <span className="cam-lang-code">
-              {effectiveSpoken.slice(0, 2).toUpperCase()}
+            <span className="cam-lang-name">
+              {langName(effectiveSpoken)}
             </span>
           </button>
           <button
@@ -862,8 +839,8 @@ function RecordContent() {
             liveTranscript.length === 0 &&
             !recognitionSupported && (
               <div className="cam-sr-warn">
-                Your browser doesn&apos;t transcribe audio — drills will come
-                from your cues.
+                Speech recognition not supported in this browser — phrases
+                will come from your script cues.
               </div>
             )}
 
@@ -971,7 +948,7 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Language sheet — speaker native + spoken-on-camera */}
+      {/* Language sheet — one language: what you speak on camera */}
       {langSheetOpen && (
         <div
           className="cam-sheet"
@@ -993,52 +970,32 @@ function RecordContent() {
                 ✕
               </button>
             </div>
-            <div className="lang-section">
-              <div className="lang-section-label">You speak</div>
-              <div className="lang-chips">
-                {SUPPORTED_LANG_CODES.map((code) => (
-                  <button
-                    key={`n-${code}`}
-                    type="button"
-                    className={`lang-chip ${effectiveNative === code ? "active" : ""}`}
-                    onClick={() => setNativeLang(code)}
-                  >
-                    {code.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <div className="lang-section">
-              <div className="lang-section-label">Recording in</div>
-              <div className="lang-chips">
-                {SUPPORTED_LANG_CODES.map((code) => (
-                  <button
-                    key={`s-${code}`}
-                    type="button"
-                    className={`lang-chip ${effectiveSpoken === code ? "active" : ""}`}
-                    onClick={() => setSpokenLang(code)}
-                  >
-                    {code.toUpperCase()}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="lang-help">
-              The cue appears in <em>{langName(effectiveSpoken)}</em>; the small
-              italic hint underneath is in <em>{langName(effectiveNative)}</em>
-              {effectiveSpoken === effectiveNative
+            <p className="lang-help lang-help-top">
+              Choose the language you&apos;ll speak in this recording. Cues and
+              speech recognition use this language; the hint below each cue is
+              in <em>{langName(hintLanguage)}</em>
+              {effectiveSpoken === hintLanguage
                 ? " (same language — hint is hidden)"
                 : ""}
               .
             </p>
+            <div className="lang-chips lang-chips-full">
+              {RECORD_LANGUAGES.map((lang) => (
+                <button
+                  key={lang.code}
+                  type="button"
+                  className={`lang-chip ${effectiveSpoken === lang.code ? "active" : ""}`}
+                  onClick={() => {
+                    setSpokenLang(lang.code);
+                    setLangSheetOpen(false);
+                  }}
+                >
+                  <span aria-hidden>{lang.flag}</span>
+                  {lang.displayName}
+                </button>
+              ))}
+            </div>
             <div className="cam-sheet-actions">
-              <button
-                type="button"
-                className="cam-secondary"
-                onClick={() => setLangSheetOpen(false)}
-              >
-                Close
-              </button>
               <button
                 type="button"
                 className="onboarding-btn"

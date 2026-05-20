@@ -156,7 +156,7 @@
   font-size: 10.5px;
   letter-spacing: 0;
 }
-.cam-lang-code { font-variant-numeric: tabular-nums; }
+.cam-lang-name { letter-spacing: 0.02em; }
 
 /* Dice (ideas) button — discreet icon-only */
 .cam-dice-btn {
@@ -926,6 +926,16 @@
   background: var(--text-primary, #15110D);
   color: white;
   border-color: var(--text-primary, #15110D);
+}
+.cam-sheet-langs .lang-chips-full .lang-chip {
+  letter-spacing: 0.02em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cam-sheet-langs .lang-help-top {
+  margin-top: 0;
+  margin-bottom: 12px;
 }
 .cam-sheet-langs .lang-help {
   font-size: 12.5px;

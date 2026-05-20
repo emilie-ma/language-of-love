@@ -9,7 +9,7 @@ A couple-focused language exchange app: one partner opens a Snapchat-style camer
 3. **Invite** — Starter gets a 6-character code, copyable link, and native `navigator.share` when available. The starter is nudged into `/record` to film a real first lesson while their partner joins.
 4. **Record** (`/record`) — **Camera-first**: the moment you open the page we ask for camera + mic and fill the screen with the live preview. Floating UI:
    - Bottom nav is **Record** + **Lessons** only (no home dashboard tab). `/home` redirects to `/record`.
-   - Top: back chevron, "for {partner}", tiny invite chip (top-right, only while partner hasn't joined), compact `EN → KO` language pill + 🎲 Ideas button.
+   - Top: back chevron, "for {partner}", tiny invite chip (top-right, only while partner hasn't joined), **Speaking: English** language pill + 🎲 Ideas button.
    - Story-progress bars at the top edge — **exactly four** equal slots (one phrase each).
    - Mid-low: a minimal text-only cue (8–18 words, ~1.5–2 lines) in the language being spoken, with a smaller italic hint in the recorder's native language; inline `↻` re-rolls the current phrase (tone rotates: tender → conversational → playful).
    - 🎲 Ideas sheet: `Surprise me` (re-rolls with tone rotation) plus 16 diverse text-only seeds (everyday couple talk, not only romance), and a "Write your own" tab.
@@ -49,6 +49,10 @@ npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
+
+### Speech recognition
+
+Live transcription uses the browser Web Speech API (`webkitSpeechRecognition` in Chrome/Edge; limited or unavailable in Firefox and on some mobile browsers). The recorder passes a BCP-47 tag from `lib/languages.ts` (e.g. `en-US`, `zh-CN`, `ru-RU`) matching the **Speaking** language you pick. **Chrome desktop** is the most reliable for SR; **Safari on iOS** may not transcribe — drills then fall back to on-screen cues.
 
 ### Two-browser test plan
 

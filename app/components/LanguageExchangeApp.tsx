@@ -102,7 +102,7 @@ function NavBar({ tab, setTab }) {
 function LangTag({ lang, type }) {
   const l = LANGUAGES.find(x => x.code === lang);
   if (!l) return null;
-  return <span className={`lang-tag ${type}`}>{l.flag} {l.name}</span>;
+  return <span className={`lang-tag ${type}`}>{l.flag} {l.displayName}</span>;
 }
 
 function DiscoverPage({ onOpenProfile }) {
@@ -228,10 +228,10 @@ function ChatPage({ profile, onBack }) {
         body: JSON.stringify({
           profileName: profile.name,
           speaks: profile.speaks.map(
-            (l: string) => LANGUAGES.find((x) => x.code === l)?.name ?? l,
+            (l: string) => LANGUAGES.find((x) => x.code === l)?.displayName ?? l,
           ),
           learning: profile.learning.map(
-            (l: string) => LANGUAGES.find((x) => x.code === l)?.name ?? l,
+            (l: string) => LANGUAGES.find((x) => x.code === l)?.displayName ?? l,
           ),
           lastMessage: lastMsg?.text || "안녕하세요! 오늘 어때요?",
         }),
@@ -387,7 +387,7 @@ function Onboarding({ onDone }) {
         <div className="onboarding-langs">
           {LANGUAGES.map(l => (
             <button key={l.code} className={`lang-pick-btn ${speaks.includes(l.code) ? "selected" : ""}`} onClick={() => toggleLang(l.code, speaks, setSpeaks)}>
-              <span>{l.flag}</span>{l.name}
+              <span>{l.flag}</span>{l.displayName}
             </button>
           ))}
         </div>
@@ -401,7 +401,7 @@ function Onboarding({ onDone }) {
         <div className="onboarding-langs">
           {LANGUAGES.filter(l => !speaks.includes(l.code)).map(l => (
             <button key={l.code} className={`lang-pick-btn ${learning.includes(l.code) ? "selected" : ""}`} onClick={() => toggleLang(l.code, learning, setLearning)}>
-              <span>{l.flag}</span>{l.name}
+              <span>{l.flag}</span>{l.displayName}
             </button>
           ))}
         </div>
