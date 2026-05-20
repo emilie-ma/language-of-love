@@ -194,6 +194,25 @@
 .journal-status.unread { color: #C44A6A; font-weight: 600; }
 .journal-status.unread .dot { background: #E85A8A; }
 .journal-status.played .dot { background: #5CC88A; }
+.journal-status.new { color: #C44A6A; font-weight: 600; }
+.journal-status.new .dot { background: #E85A8A; }
+.journal-status.sent .dot { background: #8B8378; }
+.journal-from {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.02em;
+}
+.journal-sent-toast {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--peach-light);
+  color: var(--text-dark);
+  font-size: 14px;
+  font-weight: 600;
+}
 
 .journal-note {
   margin-top: 8px;

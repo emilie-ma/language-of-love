@@ -34,6 +34,7 @@ function ensureStarterLesson(
     glossLang: built.glossLang,
     notes: `${starter.name} started your shared space and queued this little hello while you join.`,
     createdBy: STARTER_AUTHOR,
+    authorMemberId: starter.id,
     createdByRole: "starter",
     createdAt: new Date().toISOString(),
     kind: "starter",

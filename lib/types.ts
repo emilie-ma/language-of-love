@@ -101,6 +101,8 @@ export interface Lesson {
   /** Debug — the AI starter cue suggestion that was shown at recording time. */
   cueSuggestion?: string;
   createdBy: string;
+  /** Member id of whoever recorded/sent the lesson — drives practice gating. */
+  authorMemberId?: string;
   createdByRole: CoupleRole;
   createdAt: string;
   /** `starter` marks the auto-generated welcome lesson. */

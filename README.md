@@ -14,8 +14,8 @@ A couple-focused language exchange app: one partner opens a Snapchat-style camer
    - Mid-low: a minimal text-only cue (8–18 words, ~1.5–2 lines) in the language being spoken, with a smaller italic hint in the recorder's native language; inline `↻` re-rolls the current phrase (tone rotates: tender → conversational → playful).
    - 🎲 Ideas sheet: `Surprise me` (re-rolls with tone rotation) plus 16 diverse text-only seeds (everyday couple talk, not only romance), and a "Write your own" tab.
    - Bottom: circular record button. After each segment, **✕ Redo** / **✓ Keep** — camera stays live; nothing auto-commits on stop. On ✓, cue fades to the **next prefetched phrase** automatically. After all four ✓, story-review opens.
-5. **Lessons** (`/lessons`) — Partner watches the video and opens practice. Starter `💌` lesson is highlighted.
-6. **Practice** (`/practice/[lessonId]`) — Duolingo-style drills built from the cleaned phrases (unchanged).
+5. **Lessons** (`/lessons`) — Inbox: lessons **you sent** show “Sent to {partner}” (preview only); lessons **from your partner** show “Practice”. After Send you land here with a toast — you never auto-open practice on your own recording.
+6. **Practice** (`/practice/[lessonId]`) — **Recipient only**: Duolingo-style drills with a mini video of your partner’s face and a single **↻ Replay** control per phrase (one recorded clip ↔ one phrase).
 
 Sessions are stored in **localStorage** on each device; lessons sync via **API** (in-memory on the server for MVP). Translations are cached on the lesson after first fetch via `PATCH /api/lessons/[id]`.
 
@@ -24,7 +24,7 @@ Sessions are stored in **localStorage** on each device; lessons sync via **API**
 Each session records **exactly four phrases** (four top progress bars):
 
 1. On mount we prefetch four cues via `POST /api/cue-batch` (or fetch the next one on demand with a loading shimmer).
-2. Phrase index = committed segment count. Record one clip → stop → confirm ✕ or ✓.
+2. Phrase counter = **committed** clips + 1 while recording/confirming (always “Phrase N of 4”, never the topic cue pager). Record one clip → stop → confirm ✕ or ✓.
 3. On ✓: segment commits, "Saved" toast, cue text fades to phrase N+1, recorder re-arms.
 4. On ✕: discard clip, same phrase stays on screen.
 5. When four segments are kept, story-review modal opens → Send to partner.
@@ -65,7 +65,9 @@ Live transcription uses the browser Web Speech API (`webkitSpeechRecognition` in
 7. Repeat until four ✓ — review modal opens automatically.
 8. Bottom nav: only **Record** and **Lessons**. `/home` redirects to Record.
 9. Window B: join via invite → lands on `/record`. Invite chip disappears in Window A.
-10. Lessons → practice — older 3–5 segment lessons still play.
+10. Window A: lesson card says **Sent to** partner; opens preview, not drills.
+11. Window B: same lesson says **From {name} · Practice** — drills play partner video on ↻ Replay.
+12. Older 3–5 segment or single-clip lessons still play (timestamp seek fallback).
 
 ## Build
 

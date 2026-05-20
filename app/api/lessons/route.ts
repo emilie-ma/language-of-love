@@ -55,6 +55,7 @@ export async function POST(request: Request) {
     glossLang,
     cueSuggestion,
     createdBy,
+    authorMemberId,
     createdByRole,
   } = body as {
     coupleId: string;
@@ -70,6 +71,7 @@ export async function POST(request: Request) {
     glossLang?: string;
     cueSuggestion?: string;
     createdBy: string;
+    authorMemberId?: string;
     createdByRole: CoupleRole;
   };
 
@@ -195,6 +197,7 @@ export async function POST(request: Request) {
     glossLang,
     cueSuggestion: cueSuggestion?.trim() || undefined,
     createdBy,
+    authorMemberId: authorMemberId?.trim() || undefined,
     createdByRole,
     createdAt: new Date().toISOString(),
     kind: "video",

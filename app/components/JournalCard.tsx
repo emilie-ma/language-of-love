@@ -16,6 +16,8 @@ export interface JournalCardProps {
   status: Status;
   /** Where the card links to. Defaults to /practice/{id}. */
   href?: string;
+  /** Optional eyebrow above excerpt (e.g. "From Alex"). */
+  fromLabel?: string;
   /** Cap excerpt to N characters before ellipsis. Default 110. */
   excerptMax?: number;
 }
@@ -55,12 +57,15 @@ export function JournalCard({
   lesson,
   status,
   href,
+  fromLabel,
   excerptMax = 110,
 }: JournalCardProps) {
   const topic = topicById(lesson.topic);
   const color = topicColor(lesson.kind === "starter" ? "starter" : lesson.topic);
   const excerpt = excerptFor(lesson, excerptMax);
   const target = href ?? `/practice/${lesson.id}`;
+  const thumbSrc =
+    lesson.segments?.[0]?.videoBase64 ?? lesson.videoDataUrl ?? null;
   return (
     <Link href={target} className="journal-card">
       <div className="journal-card-head">
@@ -81,6 +86,10 @@ export function JournalCard({
         </span>
       </div>
 
+      {fromLabel ? (
+        <p className="journal-from">{fromLabel}</p>
+      ) : null}
+
       {excerpt ? (
         lesson.notes ? (
           <p className="journal-note">“{excerpt}”</p>
@@ -95,10 +104,10 @@ export function JournalCard({
       )}
 
       <div className="journal-thumbs">
-        {lesson.videoDataUrl ? (
+        {thumbSrc ? (
           <div className="journal-thumb">
             <video
-              src={`${lesson.videoDataUrl}#t=0.1`}
+              src={`${thumbSrc}#t=0.1`}
               muted
               playsInline
               preload="metadata"

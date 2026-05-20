@@ -130,6 +130,13 @@ function RecordContent() {
 
   const isFreeform = topic === "freeform";
 
+  /** 1-based phrase the user is recording or confirming (1..4). */
+  const currentPhraseNumber = Math.min(
+    LESSON_PHRASE_COUNT,
+    segments.length >= LESSON_PHRASE_COUNT
+      ? LESSON_PHRASE_COUNT
+      : segments.length + 1,
+  );
   const phraseIndex = segments.length;
 
   const prefetchPhraseQueue = useCallback(async () => {
@@ -366,30 +373,20 @@ function RecordContent() {
   }, [segments.length, targetSegments]);
 
   const segmentProgressBars = useMemo(() => {
-    // One slot per `targetSegments`. Committed slots are fully filled; the
-    // current recording fills the next free slot up to its own seg cap; a
-    // pending (uncommitted) clip shows as a muted/dim full slot.
+    // Four slots — fill only on ✓ confirm. Pending/recording animates the next slot.
     const bars: { fill: number; isLive?: boolean; isPending?: boolean }[] = [];
     for (let i = 0; i < segments.length; i++) bars.push({ fill: 1 });
     if (pendingSegment) {
-      bars.push({ fill: 1, isPending: true });
+      bars.push({ fill: 0.9, isPending: true });
     } else if (recording) {
-      // Estimate by per-segment time budget so the bar feels alive without
-      // being tied to the 45s global cap.
-      const perSegMs = (maxTotalSeconds * 1000) / Math.max(1, targetSegments);
+      const perSegMs =
+        (maxTotalSeconds * 1000) / Math.max(1, LESSON_PHRASE_COUNT);
       const fill = Math.min(1, (seconds * 1000) / perSegMs);
       bars.push({ fill, isLive: true });
     }
-    while (bars.length < targetSegments) bars.push({ fill: 0 });
-    return bars;
-  }, [
-    segments,
-    pendingSegment,
-    recording,
-    seconds,
-    targetSegments,
-    maxTotalSeconds,
-  ]);
+    while (bars.length < LESSON_PHRASE_COUNT) bars.push({ fill: 0 });
+    return bars.slice(0, LESSON_PHRASE_COUNT);
+  }, [segments, pendingSegment, recording, seconds, maxTotalSeconds]);
 
   const onSend = async () => {
     if (!state || !me) return;
@@ -433,13 +430,16 @@ function RecordContent() {
           glossLang: partner?.speaks ?? hintLanguage,
           cueSuggestion: phraseQueue[0]?.cue,
           createdBy: me.name,
+          authorMemberId: me.id,
           createdByRole: me.role,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed to save");
       mergeLessons(state.session.coupleId, [data.lesson]);
-      router.push("/lessons");
+      router.push(
+        `/lessons?sent=1&partner=${encodeURIComponent(partner?.name ?? "your partner")}`,
+      );
     } catch (e) {
       setSubmitError(
         e instanceof Error ? e.message : "Could not send lesson",
@@ -470,9 +470,9 @@ function RecordContent() {
     : 0;
   const ringOffset = ringCircumference * (1 - segmentProgress);
 
-  const rawTopicCue = cues[cueIndex];
+  const rawTopicCue = cues[phraseIndex] ?? cues[0];
   const topicCue = rawTopicCue ? clampTwoLines(rawTopicCue) : "";
-  const rawTopicHint = cueTranslations[cueIndex];
+  const rawTopicHint = cueTranslations[phraseIndex] ?? cueTranslations[0];
   const topicHint = rawTopicHint ? clampTwoLines(rawTopicHint) : "";
 
   // Cue source priority: tapped seed (override) > topic cues > AI suggestion.
@@ -623,10 +623,14 @@ function RecordContent() {
             </div>
           ) : isPlaceholder ? (
             <div className="cam-cue-bare-main">
-              Phrase {phraseIndex + 1} of {LESSON_PHRASE_COUNT} — tap ↻ if stuck
+              Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT} — tap ↻ if
+              stuck
             </div>
           ) : displayCue ? (
             <div className="cam-cue-bare-stack" key={cueFadeKey}>
+              <div className="cam-phrase-counter">
+                Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT}
+              </div>
               <div className="cam-cue-main-row">
                 <div className="cam-cue-bare-main">{displayCue}</div>
                 {showReroll && (
@@ -651,34 +655,6 @@ function RecordContent() {
             </div>
           ) : null}
           {cuesError && <div className="cam-cue-error">{cuesError}</div>}
-        </div>
-      )}
-
-      {!denied && !reviewOpen && cues.length > 1 && (
-        <div className="cam-cue-nav">
-          <button
-            type="button"
-            className="cam-cue-chev"
-            disabled={cueIndex === 0}
-            onClick={() => setCueIndex(Math.max(0, cueIndex - 1))}
-            aria-label="Previous cue"
-          >
-            ‹
-          </button>
-          <span className="cam-cue-counter">
-            {cueIndex + 1} / {cues.length}
-          </span>
-          <button
-            type="button"
-            className="cam-cue-chev"
-            disabled={cueIndex >= cues.length - 1}
-            onClick={() =>
-              setCueIndex(Math.min(cues.length - 1, cueIndex + 1))
-            }
-            aria-label="Next cue"
-          >
-            ›
-          </button>
         </div>
       )}
 
@@ -721,7 +697,7 @@ function RecordContent() {
         <div className="cam-bottom-min">
           {recording && (
             <div className="cam-time-pill">
-              {timeLeft}s · seg {segments.length + 1}/{targetSegments}
+              {timeLeft}s · Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT}
             </div>
           )}
 
@@ -771,7 +747,7 @@ function RecordContent() {
                   setReviewOpen(true);
                 }}
               >
-                Review · {segments.length}/{targetSegments}
+                Review · {segments.length}/{LESSON_PHRASE_COUNT} phrases
               </button>
             </div>
           )}
@@ -846,7 +822,7 @@ function RecordContent() {
 
           {segmentCap && !recording && !pendingSegment && (
             <div className="cam-sr-warn">
-              All {targetSegments} phrases done — tap Review to send.
+              All {LESSON_PHRASE_COUNT} phrases done — tap Review to send.
             </div>
           )}
         </div>
@@ -1074,10 +1050,7 @@ function SegmentReview({
     () => Math.round(segments.reduce((a, s) => a + s.durationMs, 0) / 1000),
     [segments],
   );
-  const phraseCount = useMemo(
-    () => segments.reduce((a, s) => a + (s.transcript?.length ?? 0), 0),
-    [segments],
-  );
+  const phraseCount = segments.length;
 
   useEffect(() => {
     const v = videoRef.current;
@@ -1160,7 +1133,7 @@ function SegmentReview({
           ✕
         </button>
         <div className="story-review-title">
-          Review · seg {idx + 1}/{segments.length}
+          Phrase {idx + 1} of {LESSON_PHRASE_COUNT}
         </div>
         <button
           type="button"
@@ -1188,7 +1161,8 @@ function SegmentReview({
 
       <div className="story-review-bottom">
         <div className="story-review-meta">
-          {totalSec}s · {segments.length} segment{segments.length === 1 ? "" : "s"} · {phraseCount} phrase{phraseCount === 1 ? "" : "s"} captured · in {languageName}
+          {totalSec}s · {phraseCount} of {LESSON_PHRASE_COUNT} phrases · in{" "}
+          {languageName}
         </div>
         <textarea
           className="freeform-textarea story-review-notes"

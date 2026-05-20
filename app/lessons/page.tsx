@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import CoupleGuard from "../components/CoupleGuard";
 import { JournalCard, JournalRow } from "../components/JournalCard";
@@ -11,6 +12,7 @@ import {
   getPartner,
   mergeLessons,
 } from "@/lib/couple-client";
+import { isLessonAuthor } from "@/lib/lesson-utils";
 import { useCouple } from "@/lib/hooks";
 import type { Lesson } from "@/lib/types";
 
@@ -47,37 +49,53 @@ function groupByDay(lessons: Lesson[]): Group[] {
     if (existing) existing.items.push(l);
     else map.set(label, { label, sortKey: d.getTime(), items: [l] });
   }
-  // Items inside each group are already sorted desc by mergeLessons.
   return [...map.values()].sort((a, b) => b.sortKey - a.sortKey);
 }
 
 function statusForLesson(
   lesson: Lesson,
-  fromPartner: boolean,
+  isAuthor: boolean,
   partnerName: string | undefined,
 ) {
-  if (fromPartner) {
-    const progress = getLessonProgress(lesson.id);
-    if (progress > 0) {
-      return { kind: "played" as const, label: "Practiced" };
-    }
+  if (isAuthor) {
     return {
-      kind: "new" as const,
-      label: lesson.kind === "starter" ? "New welcome lesson" : "New · tap to practice",
+      kind: "sent" as const,
+      label: `Sent to ${partnerName ?? "your partner"}`,
     };
   }
+  const progress = getLessonProgress(lesson.id);
+  if (progress > 0) {
+    return { kind: "played" as const, label: "Practiced" };
+  }
   return {
-    kind: "waiting" as const,
-    label: `Waiting for ${partnerName ?? "your partner"}`,
+    kind: "new" as const,
+    label:
+      lesson.kind === "starter"
+        ? "New welcome lesson"
+        : `From ${lesson.createdBy} · Practice`,
   };
 }
 
 function LessonsContent() {
   const { state } = useCouple();
+  const searchParams = useSearchParams();
   const [lessons, setLessons] = useState<Lesson[]>([]);
+  const [sentToast, setSentToast] = useState<string | null>(null);
 
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
+
+  useEffect(() => {
+    if (searchParams.get("sent") === "1") {
+      const name =
+        searchParams.get("partner") ??
+        partner?.name ??
+        "your partner";
+      setSentToast(`Sent to ${name}!`);
+      const t = window.setTimeout(() => setSentToast(null), 4000);
+      return () => window.clearTimeout(t);
+    }
+  }, [searchParams, partner?.name]);
 
   useEffect(() => {
     if (!state) return;
@@ -103,6 +121,11 @@ function LessonsContent() {
   return (
     <AppShell>
       <div className="page page-pad journal-page-bg">
+        {sentToast && (
+          <div className="journal-sent-toast" role="status">
+            {sentToast}
+          </div>
+        )}
         <div className="journal-header">
           <div className="journal-eyebrow">Lessons</div>
           <h1 className="journal-title">{firstGroupLabel}</h1>
@@ -121,15 +144,21 @@ function LessonsContent() {
               )}
               <div className="journal-timeline">
                 {group.items.map((l) => {
-                  const fromPartner = l.createdBy !== me.name;
-                  const status = statusForLesson(
-                    l,
-                    fromPartner,
-                    partner?.name,
-                  );
+                  const author = isLessonAuthor(l, state);
+                  const status = statusForLesson(l, author, partner?.name);
+                  const href = author
+                    ? `/practice/${l.id}?preview=1`
+                    : `/practice/${l.id}`;
                   return (
                     <JournalRow key={l.id} lesson={l}>
-                      <JournalCard lesson={l} status={status} />
+                      <JournalCard
+                        lesson={l}
+                        status={status}
+                        href={href}
+                        fromLabel={
+                          author ? undefined : `From ${l.createdBy}`
+                        }
+                      />
                     </JournalRow>
                   );
                 })}
@@ -154,7 +183,17 @@ function LessonsContent() {
 export default function LessonsPage() {
   return (
     <CoupleGuard>
-      <LessonsContent />
+      <Suspense
+        fallback={
+          <AppShell>
+            <div className="page page-pad">
+              <p>Loading lessons…</p>
+            </div>
+          </AppShell>
+        }
+      >
+        <LessonsContent />
+      </Suspense>
     </CoupleGuard>
   );
 }

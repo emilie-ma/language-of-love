@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -16,9 +17,14 @@ import {
   bumpStreak,
   getCachedLessons,
   getLessonProgress,
+  getPartner,
   mergeLessons,
   setLessonProgress,
 } from "@/lib/couple-client";
+import {
+  isLessonAuthor,
+  segmentIndexForPhrase,
+} from "@/lib/lesson-utils";
 import {
   blankWord,
   isCloseEnough,
@@ -33,13 +39,14 @@ import type {
 } from "@/lib/types";
 
 type DrillType = "listen" | "blank" | "repeat" | "build" | "transcribe";
-type Tab = "listen" | "practice";
 
 interface Drill {
   type: DrillType;
   phrase: string;
   entry: PhraseEntry;
+  phraseIndex: number;
   segment?: TranscriptSegment;
+  segmentIndex?: number;
   options?: string[];
   blanked?: string;
   answer?: string;
@@ -90,7 +97,11 @@ function entriesFor(lesson: Lesson): PhraseEntry[] {
   });
 }
 
-function buildDrills(lesson: Lesson, hasAudio: boolean): Drill[] {
+function buildDrills(
+  lesson: Lesson,
+  segments: LessonSegment[] | null,
+  hasAudio: boolean,
+): Drill[] {
   const entries = entriesFor(lesson);
   const pool = entries.map((e) => e.text);
   const drills: Drill[] = [];
@@ -98,18 +109,28 @@ function buildDrills(lesson: Lesson, hasAudio: boolean): Drill[] {
   entries.forEach((entry, i) => {
     const phrase = entry.text;
     const wordCount = phrase.split(/\s+/).filter(Boolean).length;
-    const hasSegment = entry.startMs != null && entry.endMs != null;
-    const type = pickDrillType(i, hasAudio && hasSegment, wordCount);
-    const segment: TranscriptSegment | undefined = hasSegment
+    const segmentIndex = segmentIndexForPhrase(i, segments, entries.length);
+    const hasTimestamps =
+      entry.startMs != null && entry.endMs != null;
+    const hasPlayable =
+      Boolean(segmentIndex != null && segments?.[segmentIndex]) ||
+      (hasTimestamps && Boolean(segments?.length));
+    const type = pickDrillType(i, hasAudio && hasPlayable, wordCount);
+    const segment: TranscriptSegment | undefined = hasTimestamps
       ? { text: phrase, startMs: entry.startMs!, endMs: entry.endMs! }
       : undefined;
+    const base = {
+      phrase,
+      entry,
+      phraseIndex: i,
+      segment,
+      segmentIndex: segmentIndex ?? undefined,
+    };
 
     if (type === "listen") {
       drills.push({
         type,
-        phrase,
-        entry,
-        segment,
+        ...base,
         options: shuffle([
           phrase,
           ...pickDistractors(phrase, pool, 3),
@@ -117,14 +138,14 @@ function buildDrills(lesson: Lesson, hasAudio: boolean): Drill[] {
       });
     } else if (type === "blank") {
       const { blanked, answer } = blankWord(phrase);
-      drills.push({ type, phrase, entry, segment, blanked, answer });
+      drills.push({ type, ...base, blanked, answer });
     } else if (type === "build") {
       const words = phrase.split(/\s+/).filter(Boolean);
-      drills.push({ type, phrase, entry, segment, chips: shuffle(words) });
+      drills.push({ type, ...base, chips: shuffle(words) });
     } else if (type === "transcribe") {
-      drills.push({ type, phrase, entry, segment });
+      drills.push({ type, ...base });
     } else {
-      drills.push({ type, phrase, entry, segment });
+      drills.push({ type, ...base });
     }
   });
 
@@ -193,9 +214,6 @@ function PracticeContent() {
   const { state } = useCouple();
 
   const [lesson, setLesson] = useState<Lesson | null>(null);
-  const [tab, setTab] = useState<Tab>("listen");
-  const [autoSwitchedToPractice, setAutoSwitchedToPractice] = useState(false);
-  const [tabInitialized, setTabInitialized] = useState(false);
   const [step, setStep] = useState(0);
   const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string>("");
@@ -205,7 +223,6 @@ function PracticeContent() {
   const [buildOrder, setBuildOrder] = useState<number[]>([]);
   const [drag, setDrag] = useState<DragState | null>(null);
   const [done, setDone] = useState(false);
-  const [voiceOnly, setVoiceOnly] = useState(false);
   const [showSourceInfo, setShowSourceInfo] = useState(false);
 
   const answerRef = useRef<HTMLDivElement | null>(null);
@@ -223,13 +240,7 @@ function PracticeContent() {
       if (cached) {
         if (cancelled) return;
         setLesson(cached);
-        const progress = getLessonProgress(lessonId);
-        setStep(progress);
-        // If they've already started drilling, skip Listen mode.
-        if (!tabInitialized) {
-          setTab(progress > 0 ? "practice" : "listen");
-          setTabInitialized(true);
-        }
+        setStep(getLessonProgress(lessonId));
       }
       try {
         const r = await fetch(`/api/lessons/${lessonId}`);
@@ -239,12 +250,7 @@ function PracticeContent() {
           mergeLessons(state.session.coupleId, [data.lesson]);
           setLesson(data.lesson);
           if (!cached) {
-            const progress = getLessonProgress(lessonId);
-            setStep(progress);
-            if (!tabInitialized) {
-              setTab(progress > 0 ? "practice" : "listen");
-              setTabInitialized(true);
-            }
+            setStep(getLessonProgress(lessonId));
           }
         }
       } catch {
@@ -255,7 +261,7 @@ function PracticeContent() {
     return () => {
       cancelled = true;
     };
-  }, [state, lessonId, tabInitialized]);
+  }, [state, lessonId]);
 
   useEffect(() => {
     if (lesson?.phraseSource === "cues") {
@@ -280,10 +286,13 @@ function PracticeContent() {
   const hasAudio = Boolean(segments && segments.length > 0);
 
   const drills = useMemo(
-    () => (lesson ? buildDrills(lesson, hasAudio) : []),
-    [lesson, hasAudio],
+    () => (lesson ? buildDrills(lesson, segments, hasAudio) : []),
+    [lesson, segments, hasAudio],
   );
 
+  const partner = state ? getPartner(state) : null;
+  const isAuthor =
+    lesson && state ? isLessonAuthor(lesson, state) : false;
   const current = drills[step];
 
   /* eslint-disable react-hooks/set-state-in-effect */
@@ -362,14 +371,6 @@ function PracticeContent() {
     };
   }, [done, lesson, translations, translating, state]);
 
-  // Auto-switch to Practice once the Listen autoplay finishes the first time.
-  const onListenFinished = useCallback(() => {
-    if (!autoSwitchedToPractice && tab === "listen") {
-      setTab("practice");
-      setAutoSwitchedToPractice(true);
-    }
-  }, [autoSwitchedToPractice, tab]);
-
   if (!lesson) {
     return (
       <AppShell hideNav>
@@ -382,6 +383,17 @@ function PracticeContent() {
 
   const phrasesForDone = lesson.phrases.length ? lesson.phrases : lesson.script;
   const hasContent = drills.length > 0 || phrasesForDone.length > 0 || hasAudio;
+
+  if (isAuthor) {
+    return (
+      <SentPreview
+        lesson={lesson}
+        segments={segments}
+        partnerName={partner?.name ?? "your partner"}
+        onBack={() => router.push("/lessons")}
+      />
+    );
+  }
 
   if (!hasContent) {
     return (
@@ -460,7 +472,7 @@ function PracticeContent() {
 
   return (
     <div className="practice-shell">
-      <div className="prac-topbar">
+      <div className="prac-topbar prac-topbar-simple">
         <button
           type="button"
           className="prac-icon-btn"
@@ -469,22 +481,7 @@ function PracticeContent() {
         >
           ‹
         </button>
-        <div className="prac-tabs">
-          <button
-            type="button"
-            className={`prac-tab ${tab === "listen" ? "active" : ""}`}
-            onClick={() => setTab("listen")}
-          >
-            Listen
-          </button>
-          <button
-            type="button"
-            className={`prac-tab ${tab === "practice" ? "active" : ""}`}
-            onClick={() => setTab("practice")}
-          >
-            Practice
-          </button>
-        </div>
+        <div className="prac-topbar-title">Practice</div>
         <span aria-hidden className="prac-icon-btn ghost" />
       </div>
 
@@ -507,221 +504,108 @@ function PracticeContent() {
         </div>
       )}
 
-      {tab === "listen" ? (
-        <ListenView
-          segments={segments}
-          createdBy={lesson.createdBy}
-          voiceOnly={voiceOnly}
-          onToggleVoice={() => setVoiceOnly((v) => !v)}
-          onFinished={onListenFinished}
-          onJumpToPractice={() => setTab("practice")}
-        />
-      ) : (
-        <PracticeView
-          lesson={lesson}
-          segments={segments}
-          offsets={offsets}
-          drill={current}
-          drills={drills}
-          step={step}
-          feedback={feedback}
-          feedbackMsg={feedbackMsg}
-          blankInput={blankInput}
-          setBlankInput={setBlankInput}
-          transcribeInput={transcribeInput}
-          setTranscribeInput={setTranscribeInput}
-          listenChoice={listenChoice}
-          setListenChoice={setListenChoice}
-          buildOrder={buildOrder}
-          setBuildOrder={setBuildOrder}
-          drag={drag}
-          setDrag={setDrag}
-          answerRef={answerRef}
-          bankRef={bankRef}
-          voiceOnly={voiceOnly}
-          onToggleVoice={() => setVoiceOnly((v) => !v)}
-          setFeedback={setFeedback}
-          setFeedbackMsg={setFeedbackMsg}
-          advance={advance}
-        />
-      )}
+      <PracticeView
+        lesson={lesson}
+        segments={segments}
+        offsets={offsets}
+        drill={current}
+        drills={drills}
+        step={step}
+        feedback={feedback}
+        feedbackMsg={feedbackMsg}
+        blankInput={blankInput}
+        setBlankInput={setBlankInput}
+        transcribeInput={transcribeInput}
+        setTranscribeInput={setTranscribeInput}
+        listenChoice={listenChoice}
+        setListenChoice={setListenChoice}
+        buildOrder={buildOrder}
+        setBuildOrder={setBuildOrder}
+        drag={drag}
+        setDrag={setDrag}
+        answerRef={answerRef}
+        bankRef={bankRef}
+        setFeedback={setFeedback}
+        setFeedbackMsg={setFeedbackMsg}
+        advance={advance}
+      />
     </div>
   );
 }
 
 // ============================================================
-//   LISTEN VIEW — full story playback with progress bars
+//   SENT PREVIEW — recorder watches what they sent (no drills)
 // ============================================================
-function ListenView({
+function SentPreview({
+  lesson,
   segments,
-  createdBy,
-  voiceOnly,
-  onToggleVoice,
-  onFinished,
-  onJumpToPractice,
+  partnerName,
+  onBack,
 }: {
+  lesson: Lesson;
   segments: LessonSegment[] | null;
-  createdBy: string;
-  voiceOnly: boolean;
-  onToggleVoice: () => void;
-  onFinished: () => void;
-  onJumpToPractice: () => void;
+  partnerName: string;
+  onBack: () => void;
 }) {
   const [idx, setIdx] = useState(0);
-  const [progress, setProgress] = useState(0);
-  const [playing, setPlaying] = useState(true);
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || !segments?.length) return;
     v.currentTime = 0;
-    if (playing) v.play().catch(() => undefined);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idx]);
+    v.play().catch(() => undefined);
+  }, [idx, segments]);
 
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v) return;
-    const tick = () => {
-      if (!v.duration) return;
-      setProgress(Math.min(1, v.currentTime / v.duration));
-    };
-    const onEnded = () => {
-      if (segments && idx + 1 < segments.length) {
-        setIdx(idx + 1);
-      } else {
-        setPlaying(false);
-        onFinished();
-      }
-    };
-    v.addEventListener("timeupdate", tick);
-    v.addEventListener("ended", onEnded);
-    return () => {
-      v.removeEventListener("timeupdate", tick);
-      v.removeEventListener("ended", onEnded);
-    };
-  }, [idx, segments, onFinished]);
-
-  if (!segments || segments.length === 0) {
-    return (
-      <div className="listen-view empty">
-        <div className="listen-empty-state">
-          <p>No video for this lesson.</p>
-          <button
-            type="button"
-            className="cta-secondary"
-            onClick={onJumpToPractice}
-          >
-            Go to practice
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  const current = segments[idx];
-
-  const onTap = (side: "left" | "right") => {
-    if (side === "right") {
-      if (idx + 1 < segments.length) setIdx(idx + 1);
-    } else if (idx > 0) {
-      setIdx(idx - 1);
-    } else if (videoRef.current) {
-      videoRef.current.currentTime = 0;
-    }
-  };
-
-  const togglePlay = () => {
-    const v = videoRef.current;
-    if (!v) return;
-    if (v.paused) {
-      v.play().catch(() => undefined);
-      setPlaying(true);
-    } else {
-      v.pause();
-      setPlaying(false);
-    }
-  };
+  const current = segments?.[idx];
 
   return (
-    <div className="listen-view">
-      <div className="listen-bars">
-        {segments.map((s, i) => (
-          <div key={s.id} className="listen-bar">
-            <div
-              className="listen-bar-fill"
-              style={{
-                width:
-                  i < idx
-                    ? "100%"
-                    : i === idx
-                      ? `${Math.round(progress * 100)}%`
-                      : "0%",
-              }}
+    <AppShell>
+      <div className="page page-pad practice-header sent-preview">
+        <button type="button" className="prac-icon-btn" onClick={onBack}>
+          ‹ Back
+        </button>
+        <h1>
+          Sent to <em>{partnerName}</em>
+        </h1>
+        <p>
+          Waiting for {partnerName} to practice. They&apos;ll see your face and
+          hear how you say each phrase.
+        </p>
+        {current ? (
+          <div className="sent-preview-video-wrap">
+            {segments && segments.length > 1 && (
+              <div className="sent-preview-dots">
+                {segments.map((s, i) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`sent-dot ${i === idx ? "active" : ""}`}
+                    onClick={() => setIdx(i)}
+                    aria-label={`Phrase ${i + 1}`}
+                  />
+                ))}
+              </div>
+            )}
+            <video
+              ref={videoRef}
+              src={current.videoBase64}
+              className="sent-preview-video"
+              playsInline
+              controls
             />
+            <p className="sent-preview-phrase-label">
+              Phrase {idx + 1} of {segments?.length ?? 1}
+            </p>
           </div>
-        ))}
-      </div>
-
-      <div className="listen-stage" onClick={togglePlay}>
-        {voiceOnly ? (
-          <div className="voice-only">
-            <div className={`voice-avatar ${playing ? "pulse" : ""}`}>
-              <span aria-hidden>{createdBy?.[0]?.toUpperCase() ?? "·"}</span>
-            </div>
-            <div className="voice-label">{createdBy}</div>
-          </div>
-        ) : null}
-        <video
-          ref={videoRef}
-          src={current.videoBase64}
-          className={`listen-video ${voiceOnly ? "voice-only-video" : ""}`}
-          playsInline
-          autoPlay
-          controls={false}
-        />
-        <div
-          className="listen-tap left"
-          onClick={(e) => {
-            e.stopPropagation();
-            onTap("left");
-          }}
-          aria-hidden
-        />
-        <div
-          className="listen-tap right"
-          onClick={(e) => {
-            e.stopPropagation();
-            onTap("right");
-          }}
-          aria-hidden
-        />
-        {!playing && (
-          <div className="listen-paused" aria-hidden>
-            ▶
-          </div>
+        ) : (
+          <p className="journal-empty">Video will appear once processing finishes.</p>
         )}
+        <Link href="/lessons" className="cta-secondary" style={{ display: "block", marginTop: 16 }}>
+          Back to lessons
+        </Link>
       </div>
-
-      <div className="listen-controls">
-        <button
-          type="button"
-          className={`listen-toggle ${voiceOnly ? "active" : ""}`}
-          onClick={onToggleVoice}
-          aria-label={voiceOnly ? "Show video" : "Voice only"}
-        >
-          {voiceOnly ? "📹 Show video" : "🎧 Voice only"}
-        </button>
-        <button
-          type="button"
-          className="listen-primary"
-          onClick={onJumpToPractice}
-        >
-          Start practice →
-        </button>
-      </div>
-    </div>
+    </AppShell>
   );
 }
 
@@ -749,8 +633,6 @@ interface PracticeViewProps {
   setDrag: (d: DragState | null) => void;
   answerRef: React.RefObject<HTMLDivElement | null>;
   bankRef: React.RefObject<HTMLDivElement | null>;
-  voiceOnly: boolean;
-  onToggleVoice: () => void;
   setFeedback: (s: "correct" | "wrong" | null) => void;
   setFeedbackMsg: (s: string) => void;
   advance: () => void;
@@ -778,8 +660,6 @@ function PracticeView(props: PracticeViewProps) {
     setDrag,
     answerRef,
     bankRef,
-    voiceOnly,
-    onToggleVoice,
     setFeedback,
     setFeedbackMsg,
     advance,
@@ -794,7 +674,19 @@ function PracticeView(props: PracticeViewProps) {
   }
 
   const segment = drill.segment;
-  const audioAvailable = Boolean(segment && segments && segments.length > 0);
+  const clipIndex =
+    drill.segmentIndex ??
+    segmentIndexForPhrase(
+      drill.phraseIndex,
+      segments,
+      drills.length,
+    );
+  const clip =
+    clipIndex != null && segments ? segments[clipIndex] : null;
+  const audioAvailable = Boolean(
+    clip?.videoBase64 ||
+      (segment && segments && segments.length > 0),
+  );
   const progress = drills.length
     ? ((step + (feedback === "correct" ? 1 : 0)) / drills.length) * 100
     : 0;
@@ -944,12 +836,11 @@ function PracticeView(props: PracticeViewProps) {
       <div className="prac-content">
         {/* Hello Chinese-style mini player on the left of the drill */}
         <MiniPlayer
-          segments={segments}
-          offsets={offsets}
+          videoSrc={clip?.videoBase64}
+          durationMs={clip?.durationMs}
           segment={segment}
-          createdBy={lesson.createdBy}
-          voiceOnly={voiceOnly}
-          onToggleVoice={onToggleVoice}
+          offsets={offsets}
+          segments={segments}
           drillKey={`${step}-${drill.type}`}
           audioAvailable={audioAvailable}
         />
@@ -1063,7 +954,7 @@ function PracticeView(props: PracticeViewProps) {
               <div className="prac-prompt">Type what you heard</div>
               <p className="drill-note">
                 {audioAvailable
-                  ? "Replay using the 🔊 on the mini-player."
+                  ? "Tap ↻ Replay on the video to hear it again."
                   : "No audio slice — type it as you remember."}
               </p>
               <textarea
@@ -1119,39 +1010,32 @@ function PracticeView(props: PracticeViewProps) {
 }
 
 // ============================================================
-//   MINI PLAYER — Hello Chinese-style top-left card
+//   MINI PLAYER — partner video + repeat only
 // ============================================================
 function MiniPlayer({
+  videoSrc,
+  durationMs,
+  segment,
   segments,
   offsets,
-  segment,
-  createdBy,
-  voiceOnly,
-  onToggleVoice,
   drillKey,
   audioAvailable,
 }: {
+  videoSrc?: string;
+  durationMs?: number;
+  segment?: TranscriptSegment;
   segments: LessonSegment[] | null;
   offsets: number[];
-  segment?: TranscriptSegment;
-  createdBy: string;
-  voiceOnly: boolean;
-  onToggleVoice: () => void;
   drillKey: string;
   audioAvailable: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const stopTimerRef = useRef<number | null>(null);
-  const [playing, setPlaying] = useState(false);
-  const [muted, setMuted] = useState(false);
 
-  const target = useMemo(() => {
-    if (!segments || !segment) return null;
+  const legacyTarget = useMemo(() => {
+    if (videoSrc || !segments || !segment) return null;
     const start = findSegmentForGlobalMs(segments, offsets, segment.startMs);
     const end = findSegmentForGlobalMs(segments, offsets, segment.endMs);
-    // For simplicity we only seek/scrub WITHIN the segment that contains the
-    // phrase start. Multi-segment phrases (rare for our 5-segment cap) just
-    // play from the start point and pause at segment end.
     return {
       idx: start.idx,
       startMs: start.localMs,
@@ -1159,44 +1043,60 @@ function MiniPlayer({
         end.idx === start.idx
           ? end.localMs
           : segments[start.idx]?.durationMs ?? end.localMs,
+      src: segments[start.idx]?.videoBase64,
     };
-  }, [segments, offsets, segment]);
+  }, [videoSrc, segments, offsets, segment]);
+
+  const resolvedSrc = videoSrc ?? legacyTarget?.src;
+  const startMs = legacyTarget?.startMs ?? 0;
+  const endMs =
+    legacyTarget?.endMs ??
+    (durationMs != null && durationMs > 0 ? durationMs : undefined);
 
   const play = useCallback(() => {
-    if (!audioAvailable || !target) return;
+    if (!audioAvailable || !resolvedSrc) return;
     const v = videoRef.current;
     if (!v) return;
-    const startSec = target.startMs / 1000;
-    const endSec = target.endMs / 1000;
-    try {
-      v.currentTime = Math.max(0, startSec - 0.05);
-    } catch {
-      // ignore
-    }
-    v.muted = muted;
-    v.play().catch(() => undefined);
-    setPlaying(true);
-    if (stopTimerRef.current != null) {
-      window.clearTimeout(stopTimerRef.current);
-    }
-    const remaining = Math.max(200, (endSec - startSec) * 1000 + 200);
-    stopTimerRef.current = window.setTimeout(() => {
-      v.pause();
-      try {
-        v.currentTime = startSec;
-      } catch {
-        // ignore
-      }
-      setPlaying(false);
-    }, remaining);
-  }, [audioAvailable, target, muted]);
 
-  // Autoplay on drill entry.
+    const startSec = (startMs ?? 0) / 1000;
+    const endSec =
+      endMs != null && endMs > 0
+        ? endMs / 1000
+        : v.duration && Number.isFinite(v.duration)
+          ? v.duration
+          : (durationMs ?? 3000) / 1000;
+
+    const run = () => {
+      try {
+        v.currentTime = Math.max(0, startSec);
+      } catch {
+        // ignore seek before metadata
+      }
+      v.muted = false;
+      v.play().catch(() => undefined);
+      if (stopTimerRef.current != null) {
+        window.clearTimeout(stopTimerRef.current);
+      }
+      const remaining = Math.max(300, (endSec - startSec) * 1000 + 200);
+      stopTimerRef.current = window.setTimeout(() => {
+        v.pause();
+        try {
+          v.currentTime = startSec;
+        } catch {
+          // ignore
+        }
+      }, remaining);
+    };
+
+    if (v.readyState >= 1) run();
+    else v.addEventListener("loadedmetadata", run, { once: true });
+  }, [audioAvailable, resolvedSrc, startMs, endMs, durationMs]);
+
   useEffect(() => {
-    if (!audioAvailable || !target) return;
-    const id = window.setTimeout(() => play(), 250);
+    if (!audioAvailable || !resolvedSrc) return;
+    const id = window.setTimeout(() => play(), 280);
     return () => window.clearTimeout(id);
-  }, [drillKey, play, audioAvailable, target]);
+  }, [drillKey, play, audioAvailable, resolvedSrc]);
 
   useEffect(() => {
     return () => {
@@ -1206,76 +1106,34 @@ function MiniPlayer({
     };
   }, []);
 
-  const segmentVideo = segments && target ? segments[target.idx] : null;
+  if (!resolvedSrc) {
+    return (
+      <div className="mini-player mini-player-empty">
+        <span className="mini-placeholder-label">No video for this phrase</span>
+      </div>
+    );
+  }
 
   return (
-    <div className={`mini-player ${voiceOnly ? "voice-mode" : ""}`}>
-      {voiceOnly ? (
-        <div
-          className={`mini-voice ${playing ? "pulse" : ""}`}
-          onClick={play}
-          role="button"
-          aria-label="Replay"
-        >
-          <div className="mini-voice-avatar">
-            {createdBy?.[0]?.toUpperCase() ?? "·"}
-          </div>
-          <div className="mini-voice-wave" aria-hidden>
-            <span /><span /><span /><span />
-          </div>
-        </div>
-      ) : segmentVideo ? (
-        <div className="mini-video-wrap" onClick={play} role="button">
-          <video
-            ref={videoRef}
-            src={segmentVideo.videoBase64}
-            className="mini-video"
-            playsInline
-            preload="auto"
-            controls={false}
-            muted={muted}
-          />
-          {!playing && (
-            <div className="mini-play-overlay" aria-hidden>
-              ▶
-            </div>
-          )}
-        </div>
-      ) : (
-        <div className="mini-placeholder" aria-hidden>
-          🎧
-        </div>
-      )}
-
-      <div className="mini-controls">
-        <button
-          type="button"
-          className="mini-icon"
-          onClick={onToggleVoice}
-          aria-label={voiceOnly ? "Show video" : "Voice only"}
-          title={voiceOnly ? "Show video" : "Voice only"}
-        >
-          {voiceOnly ? "📹" : "🎧"}
-        </button>
-        <button
-          type="button"
-          className="mini-icon"
-          onClick={() => setMuted((m) => !m)}
-          aria-label={muted ? "Unmute" : "Mute"}
-          title={muted ? "Unmute" : "Mute"}
-        >
-          {muted ? "🔇" : "🔊"}
-        </button>
-        <button
-          type="button"
-          className="mini-icon replay"
-          onClick={play}
-          aria-label="Replay phrase"
-          title="Replay phrase"
-        >
-          ↻
-        </button>
+    <div className="mini-player">
+      <div className="mini-video-wrap">
+        <video
+          ref={videoRef}
+          src={resolvedSrc}
+          className="mini-video"
+          playsInline
+          preload="auto"
+          controls={false}
+        />
       </div>
+      <button
+        type="button"
+        className="mini-replay-btn"
+        onClick={play}
+        aria-label="Replay phrase"
+      >
+        ↻ Replay
+      </button>
     </div>
   );
 }
@@ -1283,7 +1141,17 @@ function MiniPlayer({
 export default function PracticePage() {
   return (
     <CoupleGuard>
-      <PracticeContent />
+      <Suspense
+        fallback={
+          <AppShell hideNav>
+            <div className="loading-screen">
+              <p>Loading lesson…</p>
+            </div>
+          </AppShell>
+        }
+      >
+        <PracticeContent />
+      </Suspense>
     </CoupleGuard>
   );
 }
