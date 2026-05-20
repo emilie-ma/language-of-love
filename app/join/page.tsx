@@ -7,14 +7,17 @@ function JoinRedirect() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const code = searchParams.get("code")?.trim().toUpperCase() ?? "";
+  const token = searchParams.get("token")?.trim() ?? "";
 
   useEffect(() => {
     if (code) {
-      router.replace(`/?join=${encodeURIComponent(code)}`);
+      const params = new URLSearchParams({ join: code });
+      if (token) params.set("token", token);
+      router.replace(`/?${params.toString()}`);
     } else {
       router.replace("/");
     }
-  }, [code, router]);
+  }, [code, token, router]);
 
   return (
     <div className="app loading-screen">

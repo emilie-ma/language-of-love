@@ -11,6 +11,11 @@ import {
   saveCouple,
   saveLesson,
 } from "@/lib/server-store";
+import {
+  inviteTokensAvailable,
+  signInviteToken,
+  verifyInviteToken,
+} from "@/lib/invite-token";
 import { normalizeLangCode } from "@/lib/languages";
 import { buildStarterLesson } from "@/lib/starter-script";
 
@@ -20,10 +25,31 @@ function storageUnavailableResponse() {
   return NextResponse.json(
     {
       error:
-        "Couple storage is not configured on this deployment. Add Vercel KV or Upstash Redis.",
+        "Couple storage is not configured. Add Vercel KV / Upstash Redis, or set INVITE_TOKEN_SECRET for signed invite links.",
     },
     { status: 503 },
   );
+}
+
+function storageAvailable(): boolean {
+  return kvConfigured() || inviteTokensAvailable();
+}
+
+async function resolveSessionByInvite(
+  code: string,
+  inviteToken?: string,
+): Promise<CoupleSession | undefined> {
+  const normalizedCode = normalizeInviteCode(code);
+  const fromStore = await getCoupleByInvite(normalizedCode);
+  if (fromStore) return fromStore;
+
+  if (!inviteToken) return undefined;
+  const fromToken = verifyInviteToken(inviteToken);
+  if (!fromToken) return undefined;
+  if (normalizeInviteCode(fromToken.inviteCode) !== normalizedCode) {
+    return undefined;
+  }
+  return fromToken;
 }
 
 async function ensureStarterLesson(
@@ -59,7 +85,7 @@ async function ensureStarterLesson(
 }
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production" && !kvConfigured()) {
+  if (process.env.NODE_ENV === "production" && !storageAvailable()) {
     return storageUnavailableResponse();
   }
 
@@ -97,12 +123,14 @@ export async function POST(request: Request) {
 
     await saveCouple(session);
     await ensureStarterLesson(session, member);
-    return NextResponse.json({ session, memberId: member.id });
+    const inviteToken = signInviteToken(session);
+    return NextResponse.json({ session, memberId: member.id, inviteToken });
   }
 
   if (action === "join") {
-    const { inviteCode, name, speaks, learning } = body as {
+    const { inviteCode, inviteToken, name, speaks, learning } = body as {
       inviteCode: string;
+      inviteToken?: string;
       name: string;
       speaks: string;
       learning: string;
@@ -116,7 +144,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const existing = await getCoupleByInvite(normalizedCode);
+    const existing = await resolveSessionByInvite(
+      normalizedCode,
+      inviteToken?.trim(),
+    );
     if (!existing) {
       return NextResponse.json(
         {
@@ -150,7 +181,12 @@ export async function POST(request: Request) {
     const starter = session.members.find((m) => m.role === "starter");
     if (starter) await ensureStarterLesson(session, starter);
 
-    return NextResponse.json({ session, memberId: member.id });
+    const nextInviteToken = signInviteToken(session);
+    return NextResponse.json({
+      session,
+      memberId: member.id,
+      inviteToken: nextInviteToken,
+    });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
@@ -160,9 +196,13 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const coupleId = searchParams.get("coupleId");
   const code = searchParams.get("code");
+  const inviteToken = searchParams.get("token");
 
   if (code) {
-    const session = await getCoupleByInvite(code);
+    const session = await resolveSessionByInvite(
+      code,
+      inviteToken?.trim() ?? undefined,
+    );
     if (!session) {
       return NextResponse.json(
         {

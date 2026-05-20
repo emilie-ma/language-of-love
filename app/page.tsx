@@ -33,6 +33,7 @@ function OnboardingInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const presetJoin = searchParams.get("join")?.trim().toUpperCase() ?? "";
+  const presetToken = searchParams.get("token")?.trim() ?? "";
 
   const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
   const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
@@ -42,11 +43,13 @@ function OnboardingInner() {
   const [learning, setLearning] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
   const [inviteCode, setInviteCode] = useState(presetJoin ?? "");
+  const [inviteToken, setInviteToken] = useState(presetToken);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = useState<{
     code: string;
     coupleId: string;
+    token?: string | null;
   } | null>(null);
   const [copied, setCopied] = useState(false);
   const [autoRedirectIn, setAutoRedirectIn] = useState<number | null>(null);
@@ -91,6 +94,7 @@ function OnboardingInner() {
       setCreatedInvite({
         code: data.session.inviteCode,
         coupleId: data.session.coupleId,
+        token: data.inviteToken ?? null,
       });
       setMode("invite");
     } catch (e) {
@@ -110,6 +114,7 @@ function OnboardingInner() {
         body: JSON.stringify({
           action: "join",
           inviteCode: inviteCode.trim().toUpperCase(),
+          inviteToken: inviteToken.trim() || undefined,
           name,
           speaks,
           learning,
@@ -163,7 +168,7 @@ function OnboardingInner() {
   }
 
   if (mode === "invite" && createdInvite) {
-    const link = inviteUrl(createdInvite.code);
+    const link = inviteUrl(createdInvite.code, createdInvite.token);
     const handleCopy = async () => {
       try {
         await navigator.clipboard.writeText(link);
@@ -337,6 +342,8 @@ function OnboardingInner() {
                 }
               />
             )}
+
+            {error && <p className="form-error">{error}</p>}
 
             <button
               type="button"

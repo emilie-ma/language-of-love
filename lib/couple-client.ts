@@ -117,8 +117,11 @@ export function setLessonProgress(lessonId: string, step: number): void {
   localStorage.setItem(`${PROGRESS_PREFIX}${lessonId}`, String(step));
 }
 
-export function inviteUrl(code: string): string {
+export function inviteUrl(code: string, token?: string | null): string {
   const normalized = code.trim().toUpperCase();
-  if (typeof window === "undefined") return `/join?code=${normalized}`;
-  return `${window.location.origin}/join?code=${encodeURIComponent(normalized)}`;
+  const params = new URLSearchParams({ code: normalized });
+  if (token?.trim()) params.set("token", token.trim());
+  const path = `/join?${params.toString()}`;
+  if (typeof window === "undefined") return path;
+  return `${window.location.origin}${path}`;
 }
