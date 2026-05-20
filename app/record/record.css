@@ -95,6 +95,27 @@
   color: #ffd2cc;
 }
 
+/* Invite chip on camera (partner not joined yet) */
+.cam-invite-chip {
+  top: 14px;
+  right: 14px;
+  z-index: 12;
+  background: rgba(0, 0, 0, 0.48);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+.cam-invite-chip code {
+  color: #fff;
+}
+.cam-invite-chip button {
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.cam-invite-chip button:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+
 /* Top-right action cluster — language pill + dice (ideas) button */
 .cam-top-actions {
   position: absolute;
@@ -104,6 +125,9 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.cam-page:has(.cam-invite-chip) .cam-top-actions {
+  top: 52px;
 }
 
 /* Compact language pill — EN → KO */
@@ -205,6 +229,13 @@
 @keyframes cam-cue-fade-in {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: translateY(0); }
+}
+.cam-cue-shimmer {
+  animation: cam-cue-shimmer 1.1s ease-in-out infinite;
+}
+@keyframes cam-cue-shimmer {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
 }
 .cam-cue-main-row {
   display: flex;

@@ -56,8 +56,9 @@ Target language for the cues: ${lang}
 Topic: ${topicLabel}${hint ? ` — ${hint}` : ""}
 ${extraPrompt}
 
-Return ONLY a JSON array of 4-5 SHORT cue lines (each 4-10 words, in ${lang}).
-Each cue is a single phrase the recorder can read off-screen and say aloud naturally.
+Return ONLY a JSON array of exactly 4 cue lines (each 8-18 words, in ${lang}).
+Mix ~40% tender romantic, ~40% everyday conversational check-ins ("How was your day?", "Did you eat lunch?"), ~20% playful planning.
+Each cue is a complete natural sentence the recorder says on camera — not 3-4 word fragments.
 No markdown, no explanation, no numbering.`
       : `You write short, warm scripts for a couple's language-exchange video lesson.
 Recorder: ${recorderName ?? "Partner"}

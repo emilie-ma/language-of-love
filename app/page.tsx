@@ -118,7 +118,7 @@ function OnboardingInner() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not join");
       saveCoupleLocal({ memberId: data.memberId, session: data.session });
-      router.push("/home");
+      router.push("/record");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -261,9 +261,9 @@ function OnboardingInner() {
             type="button"
             className="btn-secondary cta-secondary"
             style={{ marginTop: 10 }}
-            onClick={() => router.push("/home")}
+            onClick={() => router.push("/lessons")}
           >
-            Go to dashboard
+            Go to lessons
           </button>
         </div>
       </AppShell>

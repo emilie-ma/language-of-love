@@ -4,18 +4,11 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const TABS = [
-  { href: "/home", label: "Home", icon: "home" },
   { href: "/record", label: "Record", icon: "record" },
   { href: "/lessons", label: "Lessons", icon: "lessons" },
 ];
 
 function Icon({ type }: { type: string }) {
-  if (type === "home")
-    return (
-      <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
-        <path d="M3 9.5 12 3l9 6.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1V9.5z" />
-      </svg>
-    );
   if (type === "record")
     return (
       <svg fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -39,7 +32,9 @@ export default function BottomNav() {
     <nav className="nav couple-nav">
       {TABS.map((t) => {
         const active =
-          pathname === t.href || pathname.startsWith(`${t.href}/`);
+          pathname === t.href ||
+          pathname.startsWith(`${t.href}/`) ||
+          (t.href === "/record" && pathname === "/home");
         return (
           <Link
             key={t.href}

@@ -29,36 +29,18 @@ import { useRecordButton } from "@/lib/use-record-button";
 import {
   getMember,
   getPartner,
+  inviteUrl,
   mergeLessons,
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
 import { langName } from "@/lib/languages";
-
-/**
- * Diverse "exploration" prompt seeds for the dice (🎲) sheet. Each seed is a
- * short, English, type-driven hint — the recorder taps one and we just show
- * the text on camera (no translation; it's a prompt about WHAT to say, not
- * the literal line to read aloud).
- */
-const INSPO_SEEDS: readonly string[] = [
-  "Tell them what made you smile this morning",
-  "Ask them what they're craving today",
-  "Make up a silly compliment for them",
-  "Plan something for this weekend",
-  "Share one tiny win from today",
-  "Say one thing you're proud of them for",
-  "Whisper their name and one nice thing",
-  "Describe a memory you keep thinking about",
-  "Tell them what you're listening to right now",
-  "Ask what they need this week",
-  "Share a small worry you've been carrying",
-  "Try a phrase you've been practicing",
-  "Tell them what dinner you'd cook for them",
-  "Describe how their voice makes you feel",
-  "Promise them one tiny thing",
-  "Read them one line from your day",
-];
+import {
+  INSPO_SEEDS,
+  LESSON_PHRASE_COUNT,
+  type CueTone,
+  nextTone,
+} from "@/lib/prompts";
 
 const SUPPORTED_LANG_CODES: readonly string[] = [
   "en",
@@ -130,8 +112,10 @@ function RecordContent() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [cuesError, setCuesError] = useState<string | null>(null);
-  const [aiCue, setAiCue] = useState<CueSuggestion | null>(null);
-  const [aiCueLoading, setAiCueLoading] = useState(false);
+  const [phraseQueue, setPhraseQueue] = useState<CueSuggestion[]>([]);
+  const [queueLoading, setQueueLoading] = useState(false);
+  const [rerollTone, setRerollTone] = useState<CueTone>("conversational");
+  const [inviteCopied, setInviteCopied] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
 
@@ -163,38 +147,101 @@ function RecordContent() {
   // The language used for the smaller italic hint line.
   const effectiveNative = nativeLang ?? me?.speaks ?? "en";
 
-  // Fetch an AI starter cue using the CURRENT spoken/native pair. Re-rolls on
-  // demand (↻) and auto-fires when the user changes either language.
-  const fetchAiCue = useCallback(async () => {
+  const phraseIndex = segments.length;
+
+  const prefetchPhraseQueue = useCallback(async () => {
     if (!me) return;
-    setAiCueLoading(true);
+    setQueueLoading(true);
     try {
-      const res = await fetch("/api/cue-suggestion", {
+      const res = await fetch("/api/cue-batch", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           partnerLearning: effectiveSpoken,
           speakerNative: effectiveNative,
+          count: LESSON_PHRASE_COUNT,
         }),
       });
-      const data = (await res.json()) as Partial<CueSuggestion>;
-      if (data?.cue) {
-        setAiCue({ cue: data.cue, hint: data.hint ?? "" });
+      const data = (await res.json()) as { cues?: CueSuggestion[] };
+      const list = Array.isArray(data.cues) ? data.cues : [];
+      if (list.length > 0) {
+        setPhraseQueue(list.slice(0, LESSON_PHRASE_COUNT));
         setCueFadeKey((k) => k + 1);
       }
     } catch {
-      // ignore — placeholder stays
+      setCuesError("Couldn't load phrases — tap ↻ to retry.");
     } finally {
-      setAiCueLoading(false);
+      setQueueLoading(false);
     }
   }, [me, effectiveSpoken, effectiveNative]);
 
-  // Auto-fetch on mount and when languages change.
+  const fetchSingleCue = useCallback(
+    async (index: number, tone: CueTone) => {
+      if (!me) return;
+      setQueueLoading(true);
+      try {
+        const res = await fetch("/api/cue-suggestion", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            partnerLearning: effectiveSpoken,
+            speakerNative: effectiveNative,
+            tone,
+          }),
+        });
+        const data = (await res.json()) as Partial<CueSuggestion> & {
+          tone?: CueTone;
+        };
+        if (data?.cue) {
+          setPhraseQueue((prev) => {
+            const next = [...prev];
+            while (next.length <= index) next.push({ cue: "", hint: "" });
+            next[index] = { cue: data.cue!, hint: data.hint ?? "" };
+            return next.slice(0, LESSON_PHRASE_COUNT);
+          });
+          if (data.tone) setRerollTone(data.tone);
+          setCueFadeKey((k) => k + 1);
+        }
+      } catch {
+        // keep prior queue
+      } finally {
+        setQueueLoading(false);
+      }
+    },
+    [me, effectiveSpoken, effectiveNative],
+  );
+
+  const rerollCurrentPhrase = useCallback(async () => {
+    const tone = nextTone(rerollTone);
+    setRerollTone(tone);
+    await fetchSingleCue(phraseIndex, tone);
+  }, [fetchSingleCue, phraseIndex, rerollTone]);
+
   useEffect(() => {
     if (!me) return;
-    fetchAiCue();
+    setPhraseQueue([]);
+    setSeedCue(null);
+    setRerollTone("conversational");
+    prefetchPhraseQueue();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, effectiveSpoken, effectiveNative]);
+
+  useEffect(() => {
+    if (!me || seedCue) return;
+    if (phraseIndex >= LESSON_PHRASE_COUNT) return;
+    if (!phraseQueue[phraseIndex]?.cue && !queueLoading) {
+      fetchSingleCue(phraseIndex, rerollTone);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phraseIndex, phraseQueue, me, seedCue]);
+
+  useEffect(() => {
+    if (pendingSegment) return;
+    if (segments.length > 0 && segments.length < LESSON_PHRASE_COUNT) {
+      setSeedCue(null);
+      setCueFadeKey((k) => k + 1);
+    }
+  }, [segments.length, pendingSegment]);
 
   useEffect(() => {
     setCueIndex(0);
@@ -276,8 +323,15 @@ function RecordContent() {
     setSeedCue(null);
     setTopic("freeform");
     setCues([]);
-    await fetchAiCue();
+    const tone = nextTone(rerollTone);
+    setRerollTone(tone);
+    await fetchSingleCue(phraseIndex, tone);
     setInspoOpen(false);
+  };
+
+  const handleConfirmKeep = () => {
+    confirmPendingSegment();
+    setSeedCue(null);
   };
 
   const pickSeed = (seed: string) => {
@@ -377,8 +431,14 @@ function RecordContent() {
         body: JSON.stringify({
           coupleId: state.session.coupleId,
           topic,
-          script: cues,
-          cues,
+          script:
+            cues.length > 0
+              ? cues
+              : phraseQueue.map((p) => p.cue).filter(Boolean),
+          cues:
+            cues.length > 0
+              ? cues
+              : phraseQueue.map((p) => p.cue).filter(Boolean),
           segments: payload.segments,
           videoDataUrl: payload.segments[0]?.videoBase64,
           transcript: payload.transcript,
@@ -388,7 +448,7 @@ function RecordContent() {
           // reads natively so /practice picks the right translation pair.
           phraseLang: effectiveSpoken,
           glossLang: partner?.speaks ?? effectiveNative,
-          cueSuggestion: aiCue?.cue,
+          cueSuggestion: phraseQueue[0]?.cue,
           createdBy: me.name,
           createdByRole: me.role,
         }),
@@ -406,6 +466,9 @@ function RecordContent() {
   };
 
   if (!state || !me) return null;
+
+  const inviteCode = state.session.inviteCode;
+  const inviteLink = inviteUrl(inviteCode);
 
   const denied = status === "denied";
   const isRequesting = status === "requesting" || status === "idle";
@@ -437,20 +500,22 @@ function RecordContent() {
     : !isFreeform || cues.length > 0
       ? "topic"
       : "ai";
+  const queueCue = phraseQueue[phraseIndex];
   const displayCue =
     cueSource === "seed"
       ? clampTwoLines(seedCue ?? "")
       : cueSource === "topic"
         ? topicCue
-        : aiCue?.cue ?? "";
+        : queueCue?.cue ?? "";
   const displayHint =
     cueSource === "seed"
       ? ""
       : cueSource === "topic"
         ? topicHint
-        : aiCue?.hint ?? "";
-  const isPlaceholder = !displayCue && !aiCueLoading;
-  const showReroll = cueSource === "ai" && !aiCueLoading;
+        : queueCue?.hint ?? "";
+  const cueLoading = cuesLoading || queueLoading;
+  const isPlaceholder = !displayCue && !cueLoading;
+  const showReroll = cueSource === "ai" && !cueLoading && phraseIndex < LESSON_PHRASE_COUNT;
 
   const isLocked = recordBtn.mode === "locked";
   const segmentCap = segments.length >= targetSegments;
@@ -483,7 +548,29 @@ function RecordContent() {
         <span aria-hidden className="cam-top-spacer" />
       </div>
 
-      {/* Story-progress bar across the top — one slim pill per target slot */}
+      {!partner && !denied && (
+        <div className="invite-chip cam-invite-chip" aria-label="Invite code">
+          <code>{inviteCode}</code>
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                await navigator.clipboard.writeText(inviteLink);
+              } catch {
+                // ignore
+              }
+              setInviteCopied(true);
+              setTimeout(() => setInviteCopied(false), 1500);
+            }}
+            title={inviteCopied ? "Copied!" : "Copy invite link"}
+            aria-label="Copy invite link"
+          >
+            {inviteCopied ? "✓" : "⧉"}
+          </button>
+        </div>
+      )}
+
+      {/* Story-progress bar — exactly four phrase slots */}
       {!denied && (
         <div className="cam-story-progress">
           {segmentProgressBars.map((bar, i) => (
@@ -529,7 +616,7 @@ function RecordContent() {
             <button
               type="button"
               className="cam-secondary"
-              onClick={() => router.push("/home")}
+              onClick={() => router.push("/lessons")}
             >
               Back to home
             </button>
@@ -547,11 +634,13 @@ function RecordContent() {
       {/* AI starter cue / topic cue overlay */}
       {!denied && !reviewOpen && (
         <div className="cam-cue-bare">
-          {cuesLoading || aiCueLoading ? (
-            <div className="cam-cue-bare-loading">Finding a sweet thing to say…</div>
+          {cueLoading ? (
+            <div className="cam-cue-bare-loading cam-cue-shimmer">
+              Finding something to say…
+            </div>
           ) : isPlaceholder ? (
             <div className="cam-cue-bare-main">
-              Say something sweet to {partner?.name ?? "your partner"}
+              Phrase {phraseIndex + 1} of {LESSON_PHRASE_COUNT} — tap ↻ if stuck
             </div>
           ) : displayCue ? (
             <div className="cam-cue-bare-stack" key={cueFadeKey}>
@@ -564,7 +653,7 @@ function RecordContent() {
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
-                      fetchAiCue();
+                      void rerollCurrentPhrase();
                     }}
                     aria-label="New phrase"
                     title="New phrase"
@@ -675,7 +764,7 @@ function RecordContent() {
               <button
                 type="button"
                 className="cam-confirm-btn cam-confirm-keep"
-                onClick={confirmPendingSegment}
+                onClick={handleConfirmKeep}
                 aria-label="Keep this clip"
                 title="Keep"
               >
@@ -780,7 +869,7 @@ function RecordContent() {
 
           {segmentCap && !recording && !pendingSegment && (
             <div className="cam-sr-warn">
-              {targetSegments} segment{targetSegments === 1 ? "" : "s"} done — tap Review to send.
+              All {targetSegments} phrases done — tap Review to send.
             </div>
           )}
         </div>

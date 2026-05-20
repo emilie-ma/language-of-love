@@ -47,8 +47,9 @@ export interface RecordedPayload {
 }
 
 const MAX_TOTAL_SECONDS = 45;
-/** Hard ceiling — the per-session target is randomized in [3, 4]. */
+/** Hard ceiling — each lesson is exactly four phrases. */
 const MAX_SEGMENTS = 4;
+const TARGET_SEGMENTS = 4;
 const MAX_SR_RESTARTS = 5;
 
 const SR_LOCALES: Record<string, string> = {
@@ -139,7 +140,7 @@ export interface UseCameraRecording {
   toast: string | null;
   /** Hard ceiling on segments — used for capping; UI should display `targetSegments`. */
   maxSegments: number;
-  /** Randomized target segment count for this session — 3 or 4. */
+  /** Target segment count for this session — always 4. */
   targetSegments: number;
   /** Max total seconds across all segments. */
   maxTotalSeconds: number;
@@ -185,10 +186,7 @@ export function useCameraRecording(): UseCameraRecording {
   const [pendingSegment, setPendingSegment] = useState<RecordingSegment | null>(
     null,
   );
-  // Random target per session — caller can read but not change.
-  const [targetSegments] = useState<number>(() =>
-    Math.random() < 0.5 ? 3 : 4,
-  );
+  const [targetSegments] = useState<number>(TARGET_SEGMENTS);
   const [recorded, setRecorded] = useState<RecordedPayload | null>(null);
   const [liveTranscript, setLiveTranscript] = useState<TranscriptSegment[]>([]);
   const [error, setError] = useState<string | null>(null);
