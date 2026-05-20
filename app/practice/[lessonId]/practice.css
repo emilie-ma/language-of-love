@@ -794,32 +794,59 @@
 .listen-primary:hover { transform: translateY(-1px); }
 .listen-primary:active { transform: translateY(2px); box-shadow: 0 1px 0 #c25a3f; }
 
-/* Mandarin word breakdown */
-.prac-variant-bar {
+/* Mandarin character variant — two separate rows (not a pill toggle) */
+.prac-variant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 16px 10px;
+}
+.prac-variant-heading {
+  margin: 0 0 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted, #8B8378);
+  letter-spacing: 0.02em;
+}
+.prac-variant-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 16px 8px;
-}
-.prac-variant-label {
-  font-size: 11px;
-  color: var(--text-muted, #8B8378);
-  margin-right: 4px;
-}
-.prac-variant-btn {
+  justify-content: space-between;
+  width: 100%;
   appearance: none;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  border-radius: 999px;
-  padding: 5px 12px;
+  border: 1px solid var(--border, #E5DFD4);
+  background: var(--card-bg, #fff);
+  border-radius: 12px;
+  padding: 10px 12px;
   font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
   cursor: pointer;
+  text-align: left;
+  color: var(--text-primary, #15110D);
+  transition: border-color 0.15s, background 0.15s;
+}
+.prac-variant-row:hover {
+  background: rgba(20, 14, 8, 0.03);
+}
+.prac-variant-row.active {
+  border-color: var(--text-primary, #15110D);
+  background: var(--bg-journal, #F4F2EE);
+}
+.prac-variant-row-label {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.prac-variant-row-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+.prac-variant-row-sub {
+  font-size: 12px;
   color: var(--text-muted, #8B8378);
 }
-.prac-variant-btn.active {
-  border-color: var(--text-primary, #15110D);
+.prac-variant-check {
+  font-size: 14px;
+  font-weight: 700;
   color: var(--text-primary, #15110D);
 }
 

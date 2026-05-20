@@ -934,38 +934,6 @@
   color: white;
   border-color: var(--text-primary, #15110D);
 }
-.chinese-variant-row {
-  margin: 12px 0 16px;
-}
-.chinese-variant-label {
-  display: block;
-  font-size: 12px;
-  color: var(--text-muted, #8B8378);
-  margin-bottom: 8px;
-}
-.chinese-variant-toggle {
-  display: flex;
-  gap: 8px;
-}
-.variant-btn {
-  flex: 1;
-  appearance: none;
-  border: 1px solid var(--border, #E5DFD4);
-  background: var(--card-bg, #fff);
-  border-radius: 12px;
-  padding: 10px 8px;
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--text-muted, #8B8378);
-}
-.variant-btn.active {
-  border-color: var(--text-primary, #15110D);
-  color: var(--text-primary, #15110D);
-  background: var(--bg-journal, #F4F2EE);
-}
-
 .cam-sheet-langs .lang-chips-full .lang-chip {
   letter-spacing: 0.02em;
   display: inline-flex;

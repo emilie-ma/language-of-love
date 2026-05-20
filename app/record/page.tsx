@@ -38,9 +38,13 @@ import {
   getChineseVariant,
   isChineseLang,
   setChineseVariant,
-  type ChineseVariant,
 } from "@/lib/chinese";
-import { RECORD_LANGUAGES, langName } from "@/lib/languages";
+import {
+  RECORD_LANGUAGES,
+  chineseVariantFromLang,
+  isRecordLangSelected,
+  langName,
+} from "@/lib/languages";
 import {
   INSPO_SEEDS,
   LESSON_PHRASE_COUNT,
@@ -123,13 +127,14 @@ function RecordContent() {
   const [reviewIdx, setReviewIdx] = useState(0);
 
   const [langSheetOpen, setLangSheetOpen] = useState(false);
-  const [chineseVariant, setChineseVariantState] = useState<ChineseVariant>(
-    "simplified",
-  );
+
+  const chineseVariant =
+    chineseVariantFromLang(effectiveSpoken) ?? getChineseVariant();
 
   useEffect(() => {
-    setChineseVariantState(getChineseVariant());
-  }, []);
+    const v = chineseVariantFromLang(effectiveSpoken);
+    if (v) setChineseVariant(v);
+  }, [effectiveSpoken]);
   // When set, this is a tap-a-seed override that displays as the cue. We keep
   // it separate from `cues` so the user can clear it without re-fetching.
   const [seedCue, setSeedCue] = useState<string | null>(null);
@@ -977,41 +982,21 @@ function RecordContent() {
                 : ""}
               .
             </p>
-            {isChineseLang(effectiveSpoken) && (
-              <div className="chinese-variant-row">
-                <span className="chinese-variant-label">Characters</span>
-                <div className="chinese-variant-toggle">
-                  <button
-                    type="button"
-                    className={`variant-btn ${chineseVariant === "simplified" ? "active" : ""}`}
-                    onClick={() => {
-                      setChineseVariantState("simplified");
-                      setChineseVariant("simplified");
-                    }}
-                  >
-                    简体 Simplified
-                  </button>
-                  <button
-                    type="button"
-                    className={`variant-btn ${chineseVariant === "traditional" ? "active" : ""}`}
-                    onClick={() => {
-                      setChineseVariantState("traditional");
-                      setChineseVariant("traditional");
-                    }}
-                  >
-                    繁體 Traditional
-                  </button>
-                </div>
-              </div>
-            )}
             <div className="lang-chips lang-chips-full">
               {RECORD_LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
                   type="button"
-                  className={`lang-chip ${effectiveSpoken === lang.code ? "active" : ""}`}
+                  className={`lang-chip ${
+                    isRecordLangSelected(lang, effectiveSpoken, chineseVariant)
+                      ? "active"
+                      : ""
+                  }`}
                   onClick={() => {
                     setSpokenLang(lang.code);
+                    if (lang.chineseVariant) {
+                      setChineseVariant(lang.chineseVariant);
+                    }
                     setLangSheetOpen(false);
                   }}
                 >

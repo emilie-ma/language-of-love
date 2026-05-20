@@ -614,27 +614,55 @@ function PracticeContent() {
       )}
 
       {isChineseLesson && (
-        <div className="prac-variant-bar">
-          <span className="prac-variant-label">Characters</span>
+        <div
+          className="prac-variant-list"
+          role="radiogroup"
+          aria-label="Chinese characters"
+        >
+          <p className="prac-variant-heading">Chinese characters</p>
           <button
             type="button"
-            className={`prac-variant-btn ${viewVariant === "simplified" ? "active" : ""}`}
+            role="radio"
+            aria-checked={viewVariant === "simplified"}
+            className={`prac-variant-row ${
+              viewVariant === "simplified" ? "active" : ""
+            }`}
             onClick={() => {
               setViewVariant("simplified");
               setChineseVariant("simplified");
             }}
           >
-            简体
+            <span className="prac-variant-row-label">
+              <span className="prac-variant-row-title">Simplified</span>
+              <span className="prac-variant-row-sub">简体</span>
+            </span>
+            {viewVariant === "simplified" && (
+              <span className="prac-variant-check" aria-hidden>
+                ✓
+              </span>
+            )}
           </button>
           <button
             type="button"
-            className={`prac-variant-btn ${viewVariant === "traditional" ? "active" : ""}`}
+            role="radio"
+            aria-checked={viewVariant === "traditional"}
+            className={`prac-variant-row ${
+              viewVariant === "traditional" ? "active" : ""
+            }`}
             onClick={() => {
               setViewVariant("traditional");
               setChineseVariant("traditional");
             }}
           >
-            繁體
+            <span className="prac-variant-row-label">
+              <span className="prac-variant-row-title">Traditional</span>
+              <span className="prac-variant-row-sub">繁體</span>
+            </span>
+            {viewVariant === "traditional" && (
+              <span className="prac-variant-check" aria-hidden>
+                ✓
+              </span>
+            )}
           </button>
         </div>
       )}

@@ -271,6 +271,7 @@ export const INSPO_SEEDS: readonly string[] = [
 
 export function normalizeLangCode(code: string | undefined): LangCode {
   const norm = normalizeLang(code);
+  if (norm === "zh-CN" || norm === "zh-TW") return "zh";
   if (
     norm === "en" ||
     norm === "es" ||
