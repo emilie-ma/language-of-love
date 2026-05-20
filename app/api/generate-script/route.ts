@@ -1,10 +1,23 @@
 import { NextResponse } from "next/server";
 import type { TopicId } from "@/lib/topics";
 import { topicById } from "@/lib/topics";
+import { applyHanziForLang, isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
 import { langName } from "@/lib/languages";
 import { staticScript } from "@/lib/static-scripts";
+import type { ChineseVariant } from "@/lib/types";
 
 type Mode = "script" | "cues";
+
+function applyVariantToLines(
+  lines: string[],
+  targetLanguage: string,
+  variant: ChineseVariant | undefined,
+): string[] {
+  if (!isChineseLang(targetLanguage) || !variant) return lines;
+  return lines.map((line) =>
+    applyHanziForLang(line, targetLanguage, variant),
+  );
+}
 
 export async function POST(request: Request) {
   const body = await request.json();
@@ -15,6 +28,7 @@ export async function POST(request: Request) {
     recorderName,
     customPrompt,
     mode = "script",
+    chineseVariant: rawVariant,
   } = body as {
     topic: TopicId;
     targetLanguage: string;
@@ -22,6 +36,7 @@ export async function POST(request: Request) {
     recorderName?: string;
     customPrompt?: string;
     mode?: Mode;
+    chineseVariant?: ChineseVariant;
   };
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
@@ -29,11 +44,14 @@ export async function POST(request: Request) {
   const t = topicById(topic);
   const topicLabel = t?.label ?? topic;
   const hint = t?.promptHint;
+  const chineseVariant = isChineseLang(targetLanguage)
+    ? normalizeChineseVariant(rawVariant)
+    : undefined;
 
   const fallback = () => {
     const base = staticScript(topic, targetLanguage, partnerName);
-    if (mode === "cues") return base.slice(0, 5);
-    return base;
+    const lines = mode === "cues" ? base.slice(0, 5) : base;
+    return applyVariantToLines(lines, targetLanguage, chineseVariant);
   };
 
   if (!apiKey) {
@@ -47,6 +65,13 @@ export async function POST(request: Request) {
     ? `The recorder added this note about what they want to say: "${customPrompt.trim()}". Incorporate it.`
     : "";
 
+  const chineseRule =
+    chineseVariant === "traditional"
+      ? "\n- Output ONLY Traditional Chinese characters (繁體) in every cue line."
+      : chineseVariant === "simplified"
+        ? "\n- Output ONLY Simplified Chinese characters (简体) in every cue line."
+        : "";
+
   const promptForMode =
     mode === "cues"
       ? `You are writing short on-screen teleprompter cues for a couple's language-exchange video recording.
@@ -59,7 +84,7 @@ ${extraPrompt}
 Return ONLY a JSON array of exactly 4 cue lines (each 8-18 words, in ${lang}).
 Mix ~40% tender romantic, ~40% everyday conversational check-ins ("How was your day?", "Did you eat lunch?"), ~20% playful planning.
 Each cue is a complete natural sentence the recorder says on camera — not 3-4 word fragments.
-No markdown, no explanation, no numbering.`
+No markdown, no explanation, no numbering.${chineseRule}`
       : `You write short, warm scripts for a couple's language-exchange video lesson.
 Recorder: ${recorderName ?? "Partner"}
 Speaking to: ${partnerName}
@@ -69,7 +94,7 @@ ${extraPrompt}
 
 Return ONLY a JSON array of 4-5 short sentences (strings) the recorder should say on camera.
 Each sentence should be natural, romantic-but-wholesome, 8-18 words, in ${lang} if possible with an English gloss in parentheses when not fully in ${lang}.
-No markdown, no explanation.`;
+No markdown, no explanation.${chineseRule}`;
 
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -93,8 +118,9 @@ No markdown, no explanation.`;
     if (match) {
       const lines = JSON.parse(match[0]) as string[];
       if (Array.isArray(lines) && lines.length > 0) {
+        const sliced = lines.slice(0, mode === "cues" ? 5 : 6);
         return NextResponse.json({
-          lines: lines.slice(0, mode === "cues" ? 5 : 6),
+          lines: applyVariantToLines(sliced, targetLanguage, chineseVariant),
           source: "ai",
         });
       }

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { normalizeChineseVariant, isChineseLang } from "@/lib/chinese";
+import { applyHanziForLang, normalizeChineseVariant, isChineseLang } from "@/lib/chinese";
 import { langName } from "@/lib/languages";
 import {
   type CueTone,
@@ -38,9 +38,18 @@ export async function POST(request: Request) {
     body.tone ?? body.style ?? "conversational";
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
+  const chineseVariant = isChineseLang(partnerLearningCode)
+    ? normalizeChineseVariant(body.chineseVariant)
+    : undefined;
+
   if (!apiKey) {
     return NextResponse.json({
-      ...pickStaticPhrase(partnerLearningCode, speakerNativeCode, tone),
+      ...pickStaticPhrase(
+        partnerLearningCode,
+        speakerNativeCode,
+        tone,
+        chineseVariant,
+      ),
       source: "static",
       tone,
     });
@@ -57,9 +66,6 @@ export async function POST(request: Request) {
       ? `Avoid repeating these recent themes: ${recentTopics.slice(0, 3).join(", ")}.`
       : "";
 
-  const chineseVariant = isChineseLang(partnerLearningCode)
-    ? normalizeChineseVariant(body.chineseVariant)
-    : undefined;
   const prompt = buildCueAnthropicPrompt({
     cueLang,
     hintLang,
@@ -90,9 +96,12 @@ export async function POST(request: Request) {
     if (match) {
       const parsed = JSON.parse(match[0]) as Suggestion;
       if (parsed.cue) {
-        const hint = sameLang ? "" : parsed.hint ?? "";
+        const variant = chineseVariant ?? "simplified";
+        const hint = sameLang
+          ? ""
+          : applyHanziForLang(parsed.hint ?? "", speakerNativeCode, variant);
         return NextResponse.json({
-          cue: parsed.cue,
+          cue: applyHanziForLang(parsed.cue, partnerLearningCode, variant),
           hint,
           source: "ai",
           tone,
@@ -102,7 +111,12 @@ export async function POST(request: Request) {
     throw new Error("Bad cue payload");
   } catch {
     return NextResponse.json({
-      ...pickStaticPhrase(partnerLearningCode, speakerNativeCode, tone),
+      ...pickStaticPhrase(
+        partnerLearningCode,
+        speakerNativeCode,
+        tone,
+        chineseVariant,
+      ),
       source: "static",
       tone,
     });

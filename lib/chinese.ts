@@ -1,4 +1,6 @@
 import type { ChineseVariant } from "./types";
+import OpenCC from "opencc-js/cn2t";
+import OpenCCReverse from "opencc-js/t2cn";
 
 export type { ChineseVariant };
 
@@ -32,75 +34,47 @@ export function setChineseVariant(variant: ChineseVariant): void {
   localStorage.setItem(CHINESE_VARIANT_KEY, variant);
 }
 
-/** Minimal simplified ↔ traditional map for static fallbacks. */
-const VARIANT_MAP: Record<string, string> = {
-  什么: "什麼",
-  怎么: "怎麼",
-  怎么样: "怎麼樣",
-  爱: "愛",
-  听: "聽",
-  说: "說",
-  话: "話",
-  这: "這",
-  个: "個",
-  会: "會",
-  见: "見",
-  吗: "嗎",
-  们: "們",
-  时: "時",
-  间: "間",
-  还: "還",
-  让: "讓",
-  给: "給",
-  过: "過",
-  来: "來",
-  对: "對",
-  开: "開",
-  关: "關",
-  乐: "樂",
-  兴: "興",
-  欢: "歡",
-  觉: "覺",
-  实: "實",
-  现: "現",
-  应: "應",
-  该: "該",
-  问: "問",
-  题: "題",
-  点: "點",
-  东: "東",
-  西: "西",
-  饭: "飯",
-  饿: "餓",
-  睡: "睡",
-  想: "想",
-  念: "念",
-  脸: "臉",
-  样: "樣",
-  笑: "笑",
-  谢: "謝",
-  请: "請",
-  帮: "幫",
-  忙: "忙",
-  记: "記",
-  忆: "憶",
-  计: "計",
-  划: "劃",
-  周: "週",
-  末: "末",
-};
+let s2tConverter: ((text: string) => string) | null = null;
+let t2sConverter: ((text: string) => string) | null = null;
 
+function simplifiedToTraditional(text: string): string {
+  if (!s2tConverter) {
+    s2tConverter = OpenCC.Converter({ from: "cn", to: "tw" });
+  }
+  return s2tConverter(text);
+}
+
+function traditionalToSimplified(text: string): string {
+  if (!t2sConverter) {
+    t2sConverter = OpenCCReverse.Converter({ from: "tw", to: "cn" });
+  }
+  return t2sConverter(text);
+}
+
+/**
+ * Convert hanzi to the requested script. Idempotent when already in target form.
+ * Sanity: convertHanzi("你今天好吗", "traditional") → "你今天好嗎"
+ */
+export function convertHanzi(text: string, variant: ChineseVariant): string {
+  if (!text) return text;
+  if (variant === "traditional") return simplifiedToTraditional(text);
+  return traditionalToSimplified(text);
+}
+
+/** @deprecated Prefer convertHanzi — alias kept for existing imports. */
 export function toChineseVariant(
   text: string,
   variant: ChineseVariant,
 ): string {
-  if (variant === "simplified") return text;
-  let out = text;
-  const entries = Object.entries(VARIANT_MAP).sort(
-    (a, b) => b[0].length - a[0].length,
-  );
-  for (const [simp, trad] of entries) {
-    out = out.split(simp).join(trad);
-  }
-  return out;
+  return convertHanzi(text, variant);
+}
+
+/** Apply script conversion when the language code is Chinese. */
+export function applyHanziForLang(
+  text: string,
+  lang: string | undefined,
+  variant: ChineseVariant,
+): string {
+  if (!isChineseLang(lang)) return text;
+  return convertHanzi(text, variant);
 }

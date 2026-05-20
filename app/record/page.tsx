@@ -29,12 +29,16 @@ import { useRecordButton } from "@/lib/use-record-button";
 import {
   getMember,
   getPartner,
+  getDefaultSpokenLang,
+  getRecordSpokenLang,
   inviteUrl,
   mergeLessons,
+  setRecordSpokenLangOverride,
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
 import {
+  applyHanziForLang,
   getChineseVariant,
   isChineseLang,
   setChineseVariant,
@@ -77,11 +81,17 @@ function RecordContent() {
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
 
-  // Language the recorder speaks on camera — drives SR locale + cue language.
-  const defaultSpoken =
-    partner?.learning ?? me?.speaks ?? "en";
+  // Language the recorder speaks on camera — defaults to partner's learning language.
   const [spokenLang, setSpokenLang] = useState<string | null>(null);
-  const effectiveSpoken = spokenLang ?? defaultSpoken;
+
+  useEffect(() => {
+    if (!state) return;
+    if (spokenLang !== null) return;
+    setSpokenLang(getRecordSpokenLang(state));
+  }, [state, spokenLang]);
+
+  const effectiveSpoken =
+    spokenLang ?? (state ? getDefaultSpokenLang(state) : "en");
   // Hint line: recorder's native language from couple profile.
   const hintLanguage = me?.speaks ?? "en";
 
@@ -130,6 +140,12 @@ function RecordContent() {
 
   const chineseVariant =
     chineseVariantFromLang(effectiveSpoken) ?? getChineseVariant();
+
+  const hanziForDisplay = useCallback(
+    (text: string) =>
+      applyHanziForLang(text, effectiveSpoken, chineseVariant),
+    [effectiveSpoken, chineseVariant],
+  );
 
   useEffect(() => {
     const v = chineseVariantFromLang(effectiveSpoken);
@@ -238,7 +254,7 @@ function RecordContent() {
     setRerollTone("conversational");
     prefetchPhraseQueue();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [me, effectiveSpoken, hintLanguage]);
+  }, [me, effectiveSpoken, hintLanguage, chineseVariant]);
 
   useEffect(() => {
     if (!me || seedCue) return;
@@ -279,6 +295,9 @@ function RecordContent() {
             partnerName: partner?.name ?? "my love",
             recorderName: me.name,
             mode: "cues",
+            ...(isChineseLang(effectiveSpoken)
+              ? { chineseVariant }
+              : {}),
           }),
         });
         const data = await res.json();
@@ -294,7 +313,7 @@ function RecordContent() {
     return () => {
       cancelled = true;
     };
-  }, [topic, isFreeform, me, partner?.name, effectiveSpoken]);
+  }, [topic, isFreeform, me, partner?.name, effectiveSpoken, chineseVariant]);
 
   useEffect(() => {
     if (!cues.length || !me) {
@@ -498,7 +517,9 @@ function RecordContent() {
   const ringOffset = ringCircumference * (1 - segmentProgress);
 
   const rawTopicCue = cues[phraseIndex] ?? cues[0];
-  const topicCue = rawTopicCue ? clampTwoLines(rawTopicCue) : "";
+  const topicCue = rawTopicCue
+    ? clampTwoLines(hanziForDisplay(rawTopicCue))
+    : "";
   const rawTopicHint = cueTranslations[phraseIndex] ?? cueTranslations[0];
   const topicHint = rawTopicHint ? clampTwoLines(rawTopicHint) : "";
 
@@ -513,10 +534,12 @@ function RecordContent() {
   const queueCue = phraseQueue[phraseIndex];
   const displayCue =
     cueSource === "seed"
-      ? clampTwoLines(seedCue ?? "")
+      ? clampTwoLines(hanziForDisplay(seedCue ?? ""))
       : cueSource === "topic"
         ? topicCue
-        : queueCue?.cue ?? "";
+        : queueCue?.cue
+          ? clampTwoLines(hanziForDisplay(queueCue.cue))
+          : "";
   const displayHint =
     cueSource === "seed"
       ? ""
@@ -994,6 +1017,7 @@ function RecordContent() {
                   }`}
                   onClick={() => {
                     setSpokenLang(lang.code);
+                    setRecordSpokenLangOverride(lang.code);
                     if (lang.chineseVariant) {
                       setChineseVariant(lang.chineseVariant);
                     }

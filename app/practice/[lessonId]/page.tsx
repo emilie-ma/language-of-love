@@ -14,10 +14,10 @@ import AppShell from "../../components/AppShell";
 import CoupleGuard from "../../components/CoupleGuard";
 import "./practice.css";
 import {
+  convertHanzi,
   getChineseVariant,
   isChineseLang,
   setChineseVariant,
-  toChineseVariant,
   type ChineseVariant,
 } from "@/lib/chinese";
 import {
@@ -60,6 +60,15 @@ interface Drill {
   blanked?: string;
   answer?: string;
   chips?: string[];
+}
+
+function displayHanzi(
+  text: string,
+  isChinese: boolean,
+  variant: ChineseVariant,
+): string {
+  if (!isChinese || !text) return text;
+  return convertHanzi(text, variant);
 }
 
 function shuffle<T>(arr: T[]): T[] {
@@ -541,7 +550,9 @@ function PracticeContent() {
               const breakdown = entry?.breakdown;
               return (
                 <div key={i} className="gloss-row">
-                  <div className="gloss-phrase">{p}</div>
+                  <div className="gloss-phrase">
+                    {displayHanzi(p, isChineseLesson, viewVariant)}
+                  </div>
                   {isChineseLesson && breakdown?.length ? (
                     <PhraseBreakdown
                       words={breakdown}
@@ -846,6 +857,11 @@ function PracticeView(props: PracticeViewProps) {
   const breakdown = drill?.entry.breakdown;
   const showBreakdown =
     isChineseLesson && (breakdown?.length || breakdownLoading);
+  const displayPhrase = displayHanzi(
+    drill?.phrase ?? "",
+    isChineseLesson,
+    viewVariant,
+  );
 
   if (!drill) {
     return (
@@ -1029,7 +1045,7 @@ function PracticeView(props: PracticeViewProps) {
 
         {showBreakdown ? (
           <div className="prac-phrase-block">
-            <div className="prac-phrase-main">{drill.phrase}</div>
+            <div className="prac-phrase-main">{displayPhrase}</div>
             {breakdownLoading && !breakdown?.length ? (
               <p className="prac-breakdown-loading">Loading word breakdown…</p>
             ) : breakdown?.length ? (
@@ -1114,7 +1130,9 @@ function PracticeView(props: PracticeViewProps) {
             <div className="drill-listen">
               <div className="prac-prompt">Tap the phrase you heard</div>
               <div className="prac-options">
-                {drill.options?.map((opt) => (
+                {drill.options?.map((opt) => {
+                  const label = displayHanzi(opt, isChineseLesson, viewVariant);
+                  return (
                   <button
                     key={opt}
                     type="button"
@@ -1128,9 +1146,10 @@ function PracticeView(props: PracticeViewProps) {
                       setListenChoice(opt);
                     }}
                   >
-                    {opt}
+                    {label}
                   </button>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1138,7 +1157,9 @@ function PracticeView(props: PracticeViewProps) {
           {drill.type === "blank" && (
             <div className="drill-blank">
               <div className="prac-prompt">Fill in the blank</div>
-              <div className="prac-phrase-bubble">{drill.blanked}</div>
+              <div className="prac-phrase-bubble">
+                {displayHanzi(drill.blanked ?? "", isChineseLesson, viewVariant)}
+              </div>
               <input
                 className="prac-text-input"
                 placeholder="Missing word"
@@ -1175,7 +1196,7 @@ function PracticeView(props: PracticeViewProps) {
             <div className="drill-repeat">
               <div className="prac-prompt">Say it out loud</div>
               {!showBreakdown ? (
-                <div className="prac-phrase-bubble">{drill.phrase}</div>
+                <div className="prac-phrase-bubble">{displayPhrase}</div>
               ) : (
                 <p className="drill-note">
                   Tap each word below, then say the phrase aloud.
@@ -1370,7 +1391,7 @@ function PhraseBreakdown({
       role="list"
     >
       {words.map((w, i) => {
-        const hanzi = toChineseVariant(w.hanzi, viewVariant);
+        const hanzi = convertHanzi(w.hanzi, viewVariant);
         const active = activeIndex === i;
         const Tag = onWordTap ? "button" : "div";
         return (

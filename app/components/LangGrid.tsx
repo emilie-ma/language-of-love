@@ -11,7 +11,9 @@ export default function LangGrid({
   onChange: (code: string) => void;
   exclude?: string[];
 }) {
-  const options = LANGUAGES.filter((l) => !exclude.includes(l.code));
+  const options = LANGUAGES.filter(
+    (l) => !exclude.includes(l.code) && l.code !== "zh",
+  );
   return (
     <div className="onboarding-langs lang-grid-compact">
       {options.map((l) => (

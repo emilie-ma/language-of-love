@@ -19,6 +19,10 @@ export function nextTone(prev?: CueTone): CueTone {
 }
 
 import { normalizeLangCode as normalizeLang } from "./languages";
+import {
+  applyHanziForLang,
+  type ChineseVariant,
+} from "./chinese";
 
 export type LangCode =
   | "en"
@@ -298,6 +302,7 @@ export function pickStaticPhrase(
   partnerLearning: string,
   speakerNative: string,
   tone?: CueTone,
+  chineseVariant?: ChineseVariant,
 ): CueSuggestion {
   const cueLang = normalizeLangCode(partnerLearning);
   const hintLang = normalizeLangCode(speakerNative);
@@ -309,10 +314,14 @@ export function pickStaticPhrase(
   const entry = pool.length
     ? pool[Math.floor(Math.random() * pool.length)]
     : PHRASE_POOL[Math.floor(Math.random() * PHRASE_POOL.length)];
-  const cue = entry[cueLang] ?? entry.en ?? "How was your day? Tell me everything.";
+  const rawCue = entry[cueLang] ?? entry.en ?? "How was your day? Tell me everything.";
+  const variant = chineseVariant ?? "simplified";
+  const cue = applyHanziForLang(rawCue, partnerLearning, variant);
   const hintRaw = entry[hintLang];
   const hint =
-    hintLang === cueLang || !hintRaw ? "" : hintRaw;
+    hintLang === cueLang || !hintRaw
+      ? ""
+      : applyHanziForLang(hintRaw, speakerNative, variant);
   return { cue, hint };
 }
 

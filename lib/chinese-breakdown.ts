@@ -1,6 +1,6 @@
 import { langName } from "./languages";
 import type { ChineseVariant, WordBreakdown } from "./types";
-import { isChineseLang, toChineseVariant } from "./chinese";
+import { isChineseLang, convertHanzi } from "./chinese";
 
 interface DictEntry {
   simplified: string;
@@ -164,7 +164,7 @@ export function staticPhraseBreakdown(
       const ch = normalized[pos];
       words.push({
         gloss: ch,
-        hanzi: toChineseVariant(ch, variant),
+        hanzi: convertHanzi(ch, variant),
         pinyin: "",
         startChar: pos,
         endChar: pos + 1,
@@ -242,7 +242,7 @@ export async function breakdownPhrase(
         if (Array.isArray(parsed.words) && parsed.words.length > 0) {
           return parsed.words.map((w) => ({
             gloss: w.gloss ?? "",
-            hanzi: w.hanzi ?? "",
+            hanzi: convertHanzi(w.hanzi ?? "", variant),
             pinyin: w.pinyin ?? "",
             startChar: w.startChar,
             endChar: w.endChar,

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
+import { applyHanziForLang, isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
 import { langName } from "@/lib/languages";
 import {
   LESSON_PHRASE_COUNT,
@@ -69,9 +69,12 @@ async function fetchOneCue(
   if (!match) throw new Error("Bad cue payload");
   const parsed = JSON.parse(match[0]) as Suggestion;
   if (!parsed.cue) throw new Error("Missing cue");
+  const variant = chineseVariant ?? "simplified";
   return {
-    cue: parsed.cue,
-    hint: sameLang ? "" : parsed.hint ?? "",
+    cue: applyHanziForLang(parsed.cue, partnerLearning, variant),
+    hint: sameLang
+      ? ""
+      : applyHanziForLang(parsed.hint ?? "", speakerNative, variant),
   };
 }
 
@@ -120,6 +123,7 @@ export async function POST(request: Request) {
         partnerLearning,
         speakerNative,
         requestedTone,
+        chineseVariant,
       );
       cues.push(fallback);
       seen.push(fallback.cue);

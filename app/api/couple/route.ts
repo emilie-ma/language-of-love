@@ -9,6 +9,7 @@ import {
   saveCouple,
   saveLesson,
 } from "@/lib/server-store";
+import { normalizeLangCode } from "@/lib/languages";
 import { buildStarterLesson } from "@/lib/starter-script";
 
 const STARTER_AUTHOR = "Language of Love 💌";
@@ -63,8 +64,8 @@ export async function POST(request: Request) {
     const member: CoupleMember = {
       id: generateId("m"),
       name: name.trim(),
-      speaks,
-      learning,
+      speaks: normalizeLangCode(speaks),
+      learning: normalizeLangCode(learning),
       role: "starter",
     };
 
@@ -100,8 +101,8 @@ export async function POST(request: Request) {
     const member: CoupleMember = {
       id: generateId("m"),
       name: name.trim(),
-      speaks,
-      learning,
+      speaks: normalizeLangCode(speaks),
+      learning: normalizeLangCode(learning),
       role: "partner",
     };
 

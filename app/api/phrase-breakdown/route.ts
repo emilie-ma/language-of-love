@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
+import { applyHanziForLang, isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
 import { breakdownPhrase } from "@/lib/chinese-breakdown";
 import type { ChineseVariant, WordBreakdown } from "@/lib/types";
 
@@ -45,7 +45,12 @@ export async function POST(request: Request) {
       variant,
       apiKey,
     );
-    breakdowns.push(words);
+    breakdowns.push(
+      words.map((w) => ({
+        ...w,
+        hanzi: applyHanziForLang(w.hanzi, spokenLang, variant),
+      })),
+    );
   }
 
   return NextResponse.json({

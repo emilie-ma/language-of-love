@@ -1,8 +1,11 @@
 "use client";
 
+import { chineseVariantFromLang, normalizeLangCode } from "./languages";
+import { setChineseVariant } from "./chinese";
 import type { CoupleSession, Lesson, UserCoupleState } from "./types";
 
 const SESSION_KEY = "lol_couple_session";
+export const RECORD_SPOKEN_LANG_OVERRIDE_KEY = "record_spoken_lang_override";
 const MEMBER_KEY = "lol_member_id";
 const LESSONS_PREFIX = "lol_lessons_";
 const STREAK_KEY = "lol_streak";
@@ -37,6 +40,37 @@ export function getMember(state: UserCoupleState) {
 
 export function getPartner(state: UserCoupleState) {
   return state.session.members.find((m) => m.id !== state.memberId);
+}
+
+/** Explicit record-page language override — set when user picks from the language sheet. */
+export function getRecordSpokenLangOverride(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(RECORD_SPOKEN_LANG_OVERRIDE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setRecordSpokenLangOverride(code: string): void {
+  if (typeof window === "undefined") return;
+  localStorage.setItem(RECORD_SPOKEN_LANG_OVERRIDE_KEY, normalizeLangCode(code));
+  const variant = chineseVariantFromLang(code);
+  if (variant) setChineseVariant(variant);
+}
+
+/** Language the recorder speaks on camera — partner's learning language. */
+export function getDefaultSpokenLang(state: UserCoupleState): string {
+  const partner = getPartner(state);
+  const me = getMember(state);
+  if (partner?.learning) return normalizeLangCode(partner.learning);
+  if (me?.speaks) return normalizeLangCode(me.speaks);
+  return "en";
+}
+
+/** Resolved spoken language for /record: override if set, else partner.learning. */
+export function getRecordSpokenLang(state: UserCoupleState): string {
+  return getRecordSpokenLangOverride() ?? getDefaultSpokenLang(state);
 }
 
 export function cacheLessons(coupleId: string, lessons: Lesson[]): void {
