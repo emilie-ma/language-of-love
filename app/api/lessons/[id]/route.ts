@@ -7,7 +7,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const lesson = getLesson(id);
+  const lesson = await getLesson(id);
   if (!lesson) {
     return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
   }
@@ -22,7 +22,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   const { id } = await context.params;
-  const lesson = getLesson(id);
+  const lesson = await getLesson(id);
   if (!lesson) {
     return NextResponse.json({ error: "Lesson not found" }, { status: 404 });
   }
@@ -76,6 +76,6 @@ export async function PATCH(
     next.practiceProgress = 100;
   }
 
-  saveLesson(next);
+  await saveLesson(next);
   return NextResponse.json({ lesson: next });
 }

@@ -5,7 +5,9 @@ import {
   generateInviteCode,
   getCouple,
   getCoupleByInvite,
+  kvConfigured,
   listLessonsByKind,
+  normalizeInviteCode,
   saveCouple,
   saveLesson,
 } from "@/lib/server-store";
@@ -14,11 +16,23 @@ import { buildStarterLesson } from "@/lib/starter-script";
 
 const STARTER_AUTHOR = "Language of Love 💌";
 
-function ensureStarterLesson(
+function storageUnavailableResponse() {
+  return NextResponse.json(
+    {
+      error:
+        "Couple storage is not configured on this deployment. Add Vercel KV or Upstash Redis.",
+    },
+    { status: 503 },
+  );
+}
+
+async function ensureStarterLesson(
   session: CoupleSession,
   starter: CoupleMember,
-): Lesson | null {
-  if (listLessonsByKind(session.coupleId, "starter").length > 0) return null;
+): Promise<Lesson | null> {
+  if ((await listLessonsByKind(session.coupleId, "starter")).length > 0) {
+    return null;
+  }
   const built = buildStarterLesson({
     starterName: starter.name,
     starterSpeaks: starter.speaks,
@@ -40,11 +54,15 @@ function ensureStarterLesson(
     createdAt: new Date().toISOString(),
     kind: "starter",
   };
-  saveLesson(lesson);
+  await saveLesson(lesson);
   return lesson;
 }
 
 export async function POST(request: Request) {
+  if (process.env.NODE_ENV === "production" && !kvConfigured()) {
+    return storageUnavailableResponse();
+  }
+
   const body = await request.json();
   const action = body.action as string;
 
@@ -57,7 +75,7 @@ export async function POST(request: Request) {
     };
 
     let inviteCode = generateInviteCode();
-    while (getCoupleByInvite(inviteCode)) {
+    while (await getCoupleByInvite(inviteCode)) {
       inviteCode = generateInviteCode();
     }
 
@@ -77,8 +95,8 @@ export async function POST(request: Request) {
       createdAt: new Date().toISOString(),
     };
 
-    saveCouple(session);
-    ensureStarterLesson(session, member);
+    await saveCouple(session);
+    await ensureStarterLesson(session, member);
     return NextResponse.json({ session, memberId: member.id });
   }
 
@@ -90,12 +108,29 @@ export async function POST(request: Request) {
       learning: string;
     };
 
-    const existing = getCoupleByInvite(inviteCode);
+    const normalizedCode = normalizeInviteCode(inviteCode);
+    if (normalizedCode.length !== 6) {
+      return NextResponse.json(
+        { error: "Invite code must be 6 characters" },
+        { status: 400 },
+      );
+    }
+
+    const existing = await getCoupleByInvite(normalizedCode);
     if (!existing) {
-      return NextResponse.json({ error: "Invalid invite code" }, { status: 404 });
+      return NextResponse.json(
+        {
+          error:
+            "Code not found — ask your partner to send a new invite link or double-check the code.",
+        },
+        { status: 404 },
+      );
     }
     if (existing.members.length >= 2) {
-      return NextResponse.json({ error: "This couple is already linked" }, { status: 409 });
+      return NextResponse.json(
+        { error: "This couple is already linked" },
+        { status: 409 },
+      );
     }
 
     const member: CoupleMember = {
@@ -110,13 +145,10 @@ export async function POST(request: Request) {
       ...existing,
       members: [...existing.members, member],
     };
-    saveCouple(session);
+    await saveCouple(session);
 
-    // Safety net — if for some reason the starter lesson didn't get created
-    // (e.g. couple was created before this feature shipped), make one now
-    // using the starter member's languages.
     const starter = session.members.find((m) => m.role === "starter");
-    if (starter) ensureStarterLesson(session, starter);
+    if (starter) await ensureStarterLesson(session, starter);
 
     return NextResponse.json({ session, memberId: member.id });
   }
@@ -130,17 +162,23 @@ export async function GET(request: Request) {
   const code = searchParams.get("code");
 
   if (code) {
-    const session = getCoupleByInvite(code);
+    const session = await getCoupleByInvite(code);
     if (!session) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return NextResponse.json(
+        {
+          error:
+            "Code not found — ask your partner to send a new invite link or double-check the code.",
+        },
+        { status: 404 },
+      );
     }
     return NextResponse.json({ session });
   }
 
   if (coupleId) {
-    const session = getCouple(coupleId);
+    const session = await getCouple(coupleId);
     if (!session) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+      return NextResponse.json({ error: "Couple not found" }, { status: 404 });
     }
     return NextResponse.json({ session });
   }

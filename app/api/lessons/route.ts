@@ -27,7 +27,7 @@ export async function GET(request: Request) {
   if (!coupleId) {
     return NextResponse.json({ error: "coupleId required" }, { status: 400 });
   }
-  const lessons = listLessons(coupleId);
+  const lessons = await listLessons(coupleId);
   return NextResponse.json({ lessons });
 }
 
@@ -77,14 +77,11 @@ export async function POST(request: Request) {
     chineseVariant?: "simplified" | "traditional";
   };
 
-  const couple = getCouple(coupleId);
+  const couple = await getCouple(coupleId);
   if (!couple) {
     return NextResponse.json({ error: "Couple not found" }, { status: 404 });
   }
 
-  // Concatenate per-segment transcripts (if any) into a single global timeline.
-  // This is the same shape buildPhraseEntriesFromTranscript expects — each
-  // segment already has its transcript re-based to global time on the client.
   let combinedTranscript: TranscriptSegment[] | undefined = transcript;
   let normalizedSegments: LessonSegment[] | undefined;
   if (Array.isArray(segments) && segments.length > 0) {
@@ -107,11 +104,6 @@ export async function POST(request: Request) {
     }
   }
 
-  // Recording → practice pipeline:
-  //   1. transcript (cleaned + merged + split + deduped) when available
-  //   2. transcript-resplit (re-split joined transcript text on punctuation) when (1) yields 0
-  //   3. cues that were on screen
-  //   4. script fallback
   let phraseEntries: PhraseEntry[] = [];
   let phraseSource: PhraseSource = "script";
   let cleanedTranscript: TranscriptSegment[] | undefined;
@@ -128,7 +120,6 @@ export async function POST(request: Request) {
           endMs: p.endMs!,
         }));
     } else {
-      // Real audio but cleaning over-filtered it — re-split the raw transcript.
       const resplit = buildPhraseEntriesByResplit(combinedTranscript, cues);
       if (resplit.length) {
         phraseEntries = resplit;
@@ -157,15 +148,11 @@ export async function POST(request: Request) {
 
   const phrases = phraseEntries.map((p) => p.text);
 
-  // Compute lesson duration. Prefer summed segment durations when present.
   const computedDurationMs =
     normalizedSegments && normalizedSegments.length
       ? normalizedSegments.reduce((acc, s) => acc + (s.durationMs || 0), 0)
       : durationMs;
 
-  // For backward-compat: if the client passed a single videoDataUrl but no
-  // segments, synthesize a one-element segments array so the practice page
-  // can render the new story player uniformly.
   let finalSegments = normalizedSegments;
   if (!finalSegments && videoDataUrl) {
     finalSegments = [
@@ -210,6 +197,6 @@ export async function POST(request: Request) {
       chineseVariant === "traditional" ? "traditional" : "simplified",
   };
 
-  saveLesson(lesson);
+  await saveLesson(lesson);
   return NextResponse.json({ lesson });
 }

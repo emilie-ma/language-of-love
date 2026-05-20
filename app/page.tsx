@@ -32,7 +32,7 @@ function ProgressDots({
 function OnboardingInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const presetJoin = searchParams.get("join");
+  const presetJoin = searchParams.get("join")?.trim().toUpperCase() ?? "";
 
   const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
   const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
@@ -109,7 +109,7 @@ function OnboardingInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "join",
-          inviteCode,
+          inviteCode: inviteCode.trim().toUpperCase(),
           name,
           speaks,
           learning,
@@ -283,13 +283,15 @@ function OnboardingInner() {
     </>
   );
 
-  const canAdvanceFromName = name.trim().length > 0 && (!isJoin || inviteCode.length >= 4);
+  const normalizedInvite = inviteCode.trim().toUpperCase();
+  const canAdvanceFromName =
+    name.trim().length > 0 && (!isJoin || normalizedInvite.length === 6);
   const canSubmit =
     !loading &&
     name.trim().length > 0 &&
     Boolean(learning) &&
     Boolean(speaks) &&
-    (!isJoin || inviteCode.length >= 4);
+    (!isJoin || normalizedInvite.length === 6);
 
   return (
     <AppShell hideNav>
@@ -325,9 +327,14 @@ function OnboardingInner() {
               <input
                 className="text-input-field"
                 style={{ marginTop: 12 }}
-                placeholder="Invite code"
+                placeholder="Invite code (6 characters)"
                 value={inviteCode}
-                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                maxLength={6}
+                autoCapitalize="characters"
+                spellCheck={false}
+                onChange={(e) =>
+                  setInviteCode(e.target.value.trim().toUpperCase())
+                }
               />
             )}
 

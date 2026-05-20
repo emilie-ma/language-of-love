@@ -118,6 +118,7 @@ export function setLessonProgress(lessonId: string, step: number): void {
 }
 
 export function inviteUrl(code: string): string {
-  if (typeof window === "undefined") return `/join?code=${code}`;
-  return `${window.location.origin}/join?code=${code}`;
+  const normalized = code.trim().toUpperCase();
+  if (typeof window === "undefined") return `/join?code=${normalized}`;
+  return `${window.location.origin}/join?code=${encodeURIComponent(normalized)}`;
 }

@@ -6,7 +6,7 @@ import { Suspense, useEffect } from "react";
 function JoinRedirect() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const code = searchParams.get("code");
+  const code = searchParams.get("code")?.trim().toUpperCase() ?? "";
 
   useEffect(() => {
     if (code) {
