@@ -55,13 +55,16 @@
   background: var(--apple-accent, #007aff);
 }
 
+.onboarding .onboarding-title,
 .onboarding-title {
   font-family: var(--font-heading);
-  font-style: normal;
-  font-weight: 600;
   font-size: 28px;
+  font-weight: 400;
+  font-style: normal;
+  font-synthesis: none;
+  color: #1d1d1f;
+  letter-spacing: -0.02em;
   line-height: 1.2;
-  color: var(--apple-text, #1d1d1f);
   margin: 0;
 }
 

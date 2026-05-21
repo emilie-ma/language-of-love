@@ -145,8 +145,8 @@
 
   /* ONBOARDING */
   .onboarding { padding: 40px 24px; min-height: 100vh; display: flex; flex-direction: column; }
-  .onboarding h1 { font-family: var(--font-heading); font-style: normal; font-weight: 700; font-size: 36px; line-height: 1.15; color: var(--text-dark); }
-  .onboarding h1 em { font-style: normal; color: var(--accent); }
+  .onboarding h1 { font-family: var(--font-heading); font-style: normal; font-weight: 400; font-size: 28px; letter-spacing: -0.02em; line-height: 1.2; color: var(--text-dark); }
+  .onboarding h1 em { font-style: normal; font-weight: inherit; color: inherit; }
   .onboarding p { font-size: 15px; color: var(--text-mid); margin-top: 10px; line-height: 1.6; }
   .onboarding-langs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 20px; }
   .lang-pick-btn { padding: 12px 8px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--card-bg); cursor: pointer; font-family: 'Inter Tight', sans-serif; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--text-dark); transition: all 0.2s; }

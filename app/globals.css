@@ -39,6 +39,13 @@ h4,
 .story-review-title,
 .prac-topbar-title {
   font-family: var(--font-heading);
+  font-style: normal;
+  font-synthesis: none;
+}
+
+.onboarding-title {
+  font-weight: 400;
+  letter-spacing: -0.02em;
 }
 
 .app-icon {
