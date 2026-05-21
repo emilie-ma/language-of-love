@@ -6,7 +6,7 @@
   display: flex;
   flex-direction: column;
   background: var(--bg-journal, var(--warm-bg));
-  font-family: 'Inter Tight', sans-serif;
+  font-family: inherit;
   color: var(--text-primary, var(--text-dark));
   overflow: hidden;
 }

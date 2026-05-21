@@ -34,7 +34,7 @@
 
   /* DISCOVER */
   .discover-header { padding: 28px 20px 0; }
-  .discover-header h1 { font-family: 'Inter Tight', sans-serif; font-style: italic; font-weight: 700; font-size: 28px; color: var(--text-dark); line-height: 1.2; }
+  .discover-header h1 { font-family: var(--font-heading); font-style: normal; font-weight: 700; font-size: 28px; color: var(--text-dark); line-height: 1.2; }
   .discover-header p { font-size: 14px; color: var(--text-mid); margin-top: 4px; }
 
   .filter-row { display: flex; gap: 8px; padding: 16px 20px 8px; overflow-x: auto; scrollbar-width: none; }
@@ -76,7 +76,7 @@
 
   /* MATCHES / MESSAGES */
   .section-header { padding: 28px 20px 16px; }
-  .section-header h1 { font-family: 'Inter Tight', sans-serif; font-style: italic; font-weight: 700; font-size: 28px; }
+  .section-header h1 { font-family: var(--font-heading); font-style: normal; font-weight: 700; font-size: 28px; }
   .section-header p { font-size: 14px; color: var(--text-mid); margin-top: 4px; }
 
   .match-list { padding: 0 20px; display: flex; flex-direction: column; gap: 12px; }
@@ -103,7 +103,7 @@
   .msg-bubble { max-width: 75%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; }
   .msg-bubble.theirs { background: var(--card-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; color: var(--text-dark); }
   .msg-bubble.mine { background: var(--peach); color: white; border-bottom-right-radius: 4px; }
-  .msg-translation { font-size: 12px; color: var(--text-light); margin-top: 4px; font-style: italic; }
+  .msg-translation { font-size: 12px; color: var(--text-light); margin-top: 4px; font-style: normal; }
   .msg-time { font-size: 11px; color: var(--text-light); margin-top: 4px; text-align: right; }
 
   .lang-hint-bar { margin: 4px 0; text-align: center; }
@@ -126,14 +126,14 @@
   .my-profile { padding: 28px 20px 0; }
   .profile-card-big { background: var(--card-bg); border-radius: var(--radius); border: 1px solid var(--border); padding: 24px; text-align: center; }
   .profile-avatar-big { width: 80px; height: 80px; border-radius: 50%; margin: 0 auto 12px; display: flex; align-items: center; justify-content: center; font-size: 40px; background: #FFE4EC; }
-  .profile-name-big { font-family: 'Inter Tight', sans-serif; font-style: italic; font-weight: 700; font-size: 24px; }
+  .profile-name-big { font-family: 'Inter Tight', sans-serif; font-style: normal; font-weight: 700; font-size: 24px; }
   .profile-city { font-size: 14px; color: var(--text-mid); margin-top: 4px; }
   .profile-langs-section { margin-top: 20px; text-align: left; }
   .section-label { font-size: 12px; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
   .langs-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
   .profile-stat-row { display: flex; gap: 12px; margin-top: 16px; }
   .stat-box { flex: 1; background: var(--warm-beige); border-radius: var(--radius-sm); padding: 12px; text-align: center; }
-  .stat-num { font-family: 'Inter Tight', sans-serif; font-style: italic; font-weight: 700; font-size: 24px; color: var(--peach); }
+  .stat-num { font-family: 'Inter Tight', sans-serif; font-style: normal; font-weight: 700; font-size: 24px; color: var(--peach); }
   .stat-lbl { font-size: 12px; color: var(--text-mid); margin-top: 2px; }
 
   .settings-section { padding: 20px; }
@@ -145,8 +145,8 @@
 
   /* ONBOARDING */
   .onboarding { padding: 40px 24px; min-height: 100vh; display: flex; flex-direction: column; }
-  .onboarding h1 { font-family: 'Inter Tight', sans-serif; font-style: italic; font-weight: 700; font-size: 36px; line-height: 1.15; color: var(--text-dark); }
-  .onboarding h1 em { font-style: italic; color: var(--accent); }
+  .onboarding h1 { font-family: var(--font-heading); font-style: normal; font-weight: 700; font-size: 36px; line-height: 1.15; color: var(--text-dark); }
+  .onboarding h1 em { font-style: normal; color: var(--accent); }
   .onboarding p { font-size: 15px; color: var(--text-mid); margin-top: 10px; line-height: 1.6; }
   .onboarding-langs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 20px; }
   .lang-pick-btn { padding: 12px 8px; border-radius: var(--radius-sm); border: 2px solid var(--border); background: var(--card-bg); cursor: pointer; font-family: 'Inter Tight', sans-serif; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: var(--text-dark); transition: all 0.2s; }

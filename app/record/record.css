@@ -8,7 +8,7 @@
   height: 100dvh;
   background: #050505;
   overflow: hidden;
-  font-family: 'Inter Tight', sans-serif;
+  font-family: inherit;
   color: white;
   isolation: isolate;
 }
@@ -91,7 +91,7 @@
   letter-spacing: 0.2px;
 }
 .cam-title-main em {
-  font-style: italic;
+  font-style: normal;
   color: #ffd2cc;
 }
 
@@ -412,20 +412,18 @@
   letter-spacing: -0.2px;
 }
 .cam-cue-bare-hint {
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 400;
   line-height: 1.35;
-  color: rgba(255, 245, 240, 0.85);
-  font-style: italic;
+  color: #86868b;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 .cam-cue-bare-loading {
-  font-size: 14px;
-  color: rgba(255, 255, 255, 0.7);
-  font-style: italic;
+  font-size: 12px;
+  color: #86868b;
 }
 .cam-cue-error {
   pointer-events: auto;
@@ -627,8 +625,7 @@
   width: 100%;
 }
 .cam-denied-card h2 {
-  font-family: 'Inter Tight', sans-serif;
-  font-style: italic;
+  font-style: normal;
   font-size: 22px;
 }
 .cam-denied-card p { font-size: 14px; color: var(--text-mid); margin: 10px 0; line-height: 1.5; }
@@ -694,7 +691,6 @@
   to { transform: translateY(0); opacity: 1; }
 }
 .cam-review-card h3 {
-  font-family: 'Inter Tight', sans-serif;
   font-weight: 600;
   font-size: 22px;
   margin-bottom: 4px;
@@ -765,7 +761,6 @@
   margin-bottom: 14px;
 }
 .cam-sheet-title {
-  font-family: 'Inter Tight', sans-serif;
   font-size: 22px;
   font-weight: 600;
   letter-spacing: -0.3px;

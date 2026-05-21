@@ -33,7 +33,6 @@
   margin-bottom: 2px;
 }
 .journal-title {
-  font-family: 'Inter Tight', sans-serif;
   font-weight: 600;
   font-size: 34px;
   letter-spacing: -0.5px;
@@ -219,7 +218,7 @@
 }
 .journal-body.placeholder {
   color: var(--text-muted);
-  font-style: italic;
+  font-style: normal;
 }
 
 .journal-thumbs {
@@ -301,7 +300,7 @@
   margin-top: 8px;
   font-size: 13.5px;
   color: var(--text-muted);
-  font-style: italic;
+  font-style: normal;
   line-height: 1.45;
 }
 

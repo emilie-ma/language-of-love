@@ -56,7 +56,7 @@
 }
 
 .onboarding-title {
-  font-family: inherit;
+  font-family: var(--font-heading);
   font-style: normal;
   font-weight: 600;
   font-size: 28px;

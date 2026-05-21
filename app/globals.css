@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
 :root {
+  --font-heading: "Helvetica Neue", Helvetica, Arial, sans-serif;
   --apple-bg: #f5f5f7;
   --apple-bg-alt: #fbfbfd;
   --apple-text: #1d1d1f;
@@ -24,6 +25,20 @@ body {
   background: var(--apple-bg);
   color: var(--apple-text);
   -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4,
+.onboarding-title,
+.journal-title,
+.journal-date-group,
+.cam-title,
+.cam-sheet-title,
+.story-review-title,
+.prac-topbar-title {
+  font-family: var(--font-heading);
 }
 
 .app-icon {
@@ -63,4 +78,9 @@ body {
 
 .icon-btn svg {
   flex-shrink: 0;
+}
+
+em,
+i {
+  font-style: normal;
 }
