@@ -3,12 +3,20 @@ import type { CoupleSession } from "./types";
 import { normalizeInviteCode } from "./server-store";
 
 const TOKEN_VERSION = "v1";
+const APP_SALT = "language-of-love-invite-v1";
 
 function tokenSecret(): string | null {
-  const secret =
+  const explicit =
     process.env.COUPLE_INVITE_SECRET?.trim() ||
     process.env.INVITE_TOKEN_SECRET?.trim();
-  if (secret) return secret;
+  if (explicit) return explicit;
+
+  // Stable per-Vercel-project secret so signed invite links work without manual env setup.
+  const projectId = process.env.VERCEL_PROJECT_ID?.trim();
+  if (projectId) {
+    return createHmac("sha256", APP_SALT).update(projectId).digest("hex");
+  }
+
   if (process.env.NODE_ENV !== "production") return "lol-dev-invite-secret";
   return null;
 }

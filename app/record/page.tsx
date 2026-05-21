@@ -31,6 +31,7 @@ import {
   getPartner,
   getDefaultSpokenLang,
   getRecordSpokenLang,
+  getStoredInviteToken,
   inviteUrl,
   mergeLessons,
   setRecordSpokenLangOverride,
@@ -497,7 +498,7 @@ function RecordContent() {
   if (!state || !me) return null;
 
   const inviteCode = state.session.inviteCode;
-  const inviteLink = inviteUrl(inviteCode);
+  const inviteLink = inviteUrl(inviteCode, getStoredInviteToken());
 
   const denied = status === "denied";
   const isRequesting = status === "requesting" || status === "idle";

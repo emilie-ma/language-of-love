@@ -7,6 +7,7 @@ import type { CoupleSession, Lesson, UserCoupleState } from "./types";
 const SESSION_KEY = "lol_couple_session";
 export const RECORD_SPOKEN_LANG_OVERRIDE_KEY = "record_spoken_lang_override";
 const MEMBER_KEY = "lol_member_id";
+const INVITE_TOKEN_KEY = "lol_invite_token";
 const LESSONS_PREFIX = "lol_lessons_";
 const STREAK_KEY = "lol_streak";
 const PROGRESS_PREFIX = "lol_progress_";
@@ -24,14 +25,30 @@ export function getStoredCouple(): UserCoupleState | null {
   }
 }
 
-export function saveCoupleLocal(state: UserCoupleState): void {
+export function saveCoupleLocal(
+  state: UserCoupleState,
+  inviteToken?: string | null,
+): void {
   localStorage.setItem(SESSION_KEY, JSON.stringify(state.session));
   localStorage.setItem(MEMBER_KEY, state.memberId);
+  if (inviteToken?.trim()) {
+    localStorage.setItem(INVITE_TOKEN_KEY, inviteToken.trim());
+  }
+}
+
+export function getStoredInviteToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(INVITE_TOKEN_KEY);
+  } catch {
+    return null;
+  }
 }
 
 export function clearCoupleLocal(): void {
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(MEMBER_KEY);
+  localStorage.removeItem(INVITE_TOKEN_KEY);
 }
 
 export function getMember(state: UserCoupleState) {

@@ -90,7 +90,10 @@ function OnboardingInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not create couple");
-      saveCoupleLocal({ memberId: data.memberId, session: data.session });
+      saveCoupleLocal(
+        { memberId: data.memberId, session: data.session },
+        data.inviteToken,
+      );
       setCreatedInvite({
         code: data.session.inviteCode,
         coupleId: data.session.coupleId,
@@ -122,7 +125,10 @@ function OnboardingInner() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Could not join");
-      saveCoupleLocal({ memberId: data.memberId, session: data.session });
+      saveCoupleLocal(
+        { memberId: data.memberId, session: data.session },
+        data.inviteToken,
+      );
       router.push("/record");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -204,8 +210,8 @@ function OnboardingInner() {
             Invite <em>your person</em>
           </h1>
           <p>
-            Share this code or link. As soon as they join, your auto-welcome
-            lesson is waiting for them.
+            Share this link with your partner (not just the code). As soon as
+            they open it, your auto-welcome lesson is waiting for them.
           </p>
           <div className="invite-box">
             <div className="section-label">Invite code</div>
@@ -314,7 +320,9 @@ function OnboardingInner() {
         <h1>{title}</h1>
         <p>
           {isJoin
-            ? "Enter the invite code from your partner."
+            ? presetToken
+              ? "You're joining from an invite link."
+              : "Open the full invite link from your partner if you have it — or enter the 6-character code."
             : "Tell us about you — your partner can join next."}
         </p>
 

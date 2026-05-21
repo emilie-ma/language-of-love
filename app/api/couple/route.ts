@@ -25,7 +25,7 @@ function storageUnavailableResponse() {
   return NextResponse.json(
     {
       error:
-        "Couple storage is not configured. Add Vercel KV / Upstash Redis, or set COUPLE_INVITE_SECRET for signed invite links.",
+        "Couple storage is not configured. On Vercel, redeploy the app or set COUPLE_INVITE_SECRET. For shared lessons, add Upstash Redis / Vercel KV.",
     },
     { status: 503 },
   );
@@ -85,8 +85,14 @@ async function ensureStarterLesson(
 }
 
 export async function POST(request: Request) {
-  if (process.env.NODE_ENV === "production" && !storageAvailable()) {
-    return storageUnavailableResponse();
+  if (!storageAvailable()) {
+    return NextResponse.json(
+      {
+        error:
+          "Couple storage is not configured on this server. Share the full invite link (not just the code).",
+      },
+      { status: 503 },
+    );
   }
 
   const body = await request.json();
