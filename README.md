@@ -6,7 +6,7 @@ A couple-focused language exchange app: one partner opens a Snapchat-style camer
 
 1. **Onboarding** (`/`) — Start a couple space (one screen, two steps with progress dots) or join with an invite code/link.
 2. **Auto-welcome** — When you start a space, an instant bilingual starter lesson is queued so your partner has something waiting the second they join.
-3. **Invite** — Starter gets a 6-character code, copyable link, and native `navigator.share` when available. The starter is nudged into `/record` to film a real first lesson while their partner joins.
+3. **Invite** — Starter enters partner email (required), gets a 6-character code in a journal-style card, copy/share actions, and an automatic invite email via Resend. The starter is nudged into `/record` to film a real first lesson while their partner joins.
 4. **Record** (`/record`) — **Camera-first**: the moment you open the page we ask for camera + mic and fill the screen with the live preview. Floating UI:
    - Bottom nav is **Record** + **Lessons** only (no home dashboard tab). `/home` redirects to `/record`.
    - Top: back chevron, "for {partner}", tiny invite chip (top-right, only while partner hasn't joined), **Speaking: English** language pill + 🎲 Ideas button.
@@ -57,6 +57,15 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000).
 
+Copy `.env.example` to `.env.local` and set `RESEND_API_KEY` to send partner invite emails during onboarding. Without it, the invite screen still works — copy code/link manually and use **Resend email**.
+
+### Partner invite email
+
+When a starter creates a couple space, the app calls `POST /api/send-invite` with the partner email, 6-character code, and signed invite link (`/join?code=…&token=…`). Configure on Vercel:
+
+- `RESEND_API_KEY` — from [resend.com](https://resend.com)
+- `RESEND_FROM_EMAIL` — optional verified sender (defaults to `onboarding@resend.dev` for testing)
+
 ### Speech recognition
 
 Live transcription uses the browser Web Speech API (`webkitSpeechRecognition` in Chrome/Edge; limited or unavailable in Firefox and on some mobile browsers). The recorder passes a BCP-47 tag from `lib/languages.ts` (e.g. `en-US`, `zh-CN`, `ru-RU`) matching the **Speaking** language you pick. **Chrome desktop** is the most reliable for SR; **Safari on iOS** may not transcribe — drills then fall back to on-screen cues.
@@ -106,4 +115,6 @@ GitHub: `emilie-ma/monke-dating` (auto-deploy on push to `main`).
 
 | Variable | Required | Description |
 |----------|----------|-------------|
+| `RESEND_API_KEY` | Yes (for email invites) | Sends partner invite email from `/api/send-invite` |
+| `RESEND_FROM_EMAIL` | No | Verified sender domain in Resend (default: `onboarding@resend.dev`) |
 | `ANTHROPIC_API_KEY` | No | Cues, batch cues, scripts, translations (graceful static fallbacks) |

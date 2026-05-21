@@ -6,6 +6,10 @@ import AppShell from "./components/AppShell";
 import LangGrid from "./components/LangGrid";
 import { inviteUrl, saveCoupleLocal } from "@/lib/couple-client";
 
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
 type Mode = "choose" | "form" | "invite";
 type FormKind = "start" | "join";
 type FormStep = "name" | "languages";
@@ -51,7 +55,12 @@ function OnboardingInner() {
     coupleId: string;
     token?: string | null;
   } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [emailStatus, setEmailStatus] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
+  const [emailError, setEmailError] = useState<string | null>(null);
   const [autoRedirectIn, setAutoRedirectIn] = useState<number | null>(null);
 
   useEffect(() => {
@@ -73,6 +82,33 @@ function OnboardingInner() {
     setFormStep("name");
   };
 
+  const sendInviteEmail = async (params: {
+    to: string;
+    starterName: string;
+    code: string;
+    link: string;
+  }) => {
+    setEmailStatus("sending");
+    setEmailError(null);
+    try {
+      const res = await fetch("/api/send-invite", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(params),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Could not send invite email");
+      }
+      setEmailStatus("sent");
+    } catch (e) {
+      setEmailStatus("error");
+      setEmailError(
+        e instanceof Error ? e.message : "Could not send invite email",
+      );
+    }
+  };
+
   const createCouple = async () => {
     setLoading(true);
     setError(null);
@@ -85,7 +121,7 @@ function OnboardingInner() {
           name,
           speaks,
           learning,
-          partnerEmail,
+          partnerEmail: partnerEmail.trim(),
         }),
       });
       const data = await res.json();
@@ -94,12 +130,20 @@ function OnboardingInner() {
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
       );
-      setCreatedInvite({
+      const invite = {
         code: data.session.inviteCode,
         coupleId: data.session.coupleId,
         token: data.inviteToken ?? null,
-      });
+      };
+      setCreatedInvite(invite);
       setMode("invite");
+      const link = inviteUrl(invite.code, invite.token);
+      void sendInviteEmail({
+        to: partnerEmail.trim(),
+        starterName: name.trim(),
+        code: invite.code,
+        link,
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
@@ -175,14 +219,24 @@ function OnboardingInner() {
 
   if (mode === "invite" && createdInvite) {
     const link = inviteUrl(createdInvite.code, createdInvite.token);
-    const handleCopy = async () => {
+    const handleCopyCode = async () => {
+      try {
+        await navigator.clipboard.writeText(createdInvite.code);
+      } catch {
+        // ignore
+      }
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    };
+    const handleCopyLink = async () => {
       try {
         await navigator.clipboard.writeText(link);
       } catch {
         // ignore
       }
-      setCopied(true);
+      setCopiedLink(true);
       if (autoRedirectIn === null) setAutoRedirectIn(5);
+      window.setTimeout(() => setCopiedLink(false), 2000);
     };
     const handleShare = async () => {
       const nav = navigator as Navigator & {
@@ -192,7 +246,7 @@ function OnboardingInner() {
         try {
           await nav.share({
             title: "Language of Love",
-            text: "Join me on Language of Love 💌",
+            text: `Join me on Language of Love — code ${createdInvite.code}`,
             url: link,
           });
           if (autoRedirectIn === null) setAutoRedirectIn(5);
@@ -200,8 +254,16 @@ function OnboardingInner() {
           // user cancelled — fine
         }
       } else {
-        await handleCopy();
+        await handleCopyLink();
       }
+    };
+    const handleResendEmail = () => {
+      void sendInviteEmail({
+        to: partnerEmail.trim(),
+        starterName: name.trim(),
+        code: createdInvite.code,
+        link,
+      });
     };
     return (
       <AppShell hideNav>
@@ -210,37 +272,61 @@ function OnboardingInner() {
             Invite <em>your person</em>
           </h1>
           <p>
-            Share this link with your partner (not just the code). As soon as
-            they open it, your auto-welcome lesson is waiting for them.
+            Share your code or link — as soon as they join, your welcome lesson
+            is waiting for them.
           </p>
-          <div className="invite-box">
-            <div className="section-label">Invite code</div>
-            <div className="invite-code">{createdInvite.code}</div>
-            <p className="invite-link">{link}</p>
-            <div className="invite-action-row">
+
+          {emailStatus === "sent" && (
+            <p className="invite-email-status success">
+              Invite sent to {partnerEmail.trim()}
+            </p>
+          )}
+          {emailStatus === "sending" && (
+            <p className="invite-email-status">Sending invite email…</p>
+          )}
+          {emailStatus === "error" && (
+            <div className="invite-email-status error">
+              <p>{emailError ?? "Could not send email"}</p>
               <button
                 type="button"
                 className="copy-btn"
-                onClick={handleCopy}
+                onClick={handleResendEmail}
               >
-                {copied ? "Copied!" : "Copy link"}
-              </button>
-              <button
-                type="button"
-                className="copy-btn primary"
-                onClick={handleShare}
-              >
-                Share invite
+                Resend email
               </button>
             </div>
+          )}
+
+          <div className="invite-code-card">
+            <div className="section-label">Your invite code</div>
+            <div className="invite-code-hero">{createdInvite.code}</div>
+            <p className="invite-code-hint">
+              Or send them the code: {createdInvite.code}
+            </p>
+          </div>
+
+          <div className="invite-action-row">
+            <button type="button" className="copy-btn" onClick={handleCopyCode}>
+              {copiedCode ? "Copied!" : "Copy code"}
+            </button>
+            <button type="button" className="copy-btn" onClick={handleCopyLink}>
+              {copiedLink ? "Copied!" : "Copy link"}
+            </button>
+          </div>
+          <div className="invite-action-row">
+            <button
+              type="button"
+              className="copy-btn primary"
+              onClick={handleShare}
+            >
+              Share invite
+            </button>
           </div>
 
           {autoRedirectIn !== null ? (
             <div className="redirect-tip">
               <p>
-                Heading to your recording space in {Math.max(0, autoRedirectIn)}
-                s — record your partner&apos;s first real lesson while they
-                join 💌
+                Recording space in {Math.max(0, autoRedirectIn)}s
               </p>
               <div className="invite-action-row">
                 <button
@@ -295,14 +381,16 @@ function OnboardingInner() {
   );
 
   const normalizedInvite = inviteCode.trim().toUpperCase();
+  const emailValid = isValidEmail(partnerEmail);
   const canAdvanceFromName =
-    name.trim().length > 0 && (!isJoin || normalizedInvite.length === 6);
+    name.trim().length > 0 &&
+    (isJoin ? normalizedInvite.length === 6 : emailValid);
   const canSubmit =
     !loading &&
     name.trim().length > 0 &&
     Boolean(learning) &&
     Boolean(speaks) &&
-    (!isJoin || normalizedInvite.length === 6);
+    (isJoin ? normalizedInvite.length === 6 : emailValid);
 
   return (
     <AppShell hideNav>
@@ -351,6 +439,19 @@ function OnboardingInner() {
               />
             )}
 
+            {!isJoin && (
+              <input
+                className="text-input-field"
+                style={{ marginTop: 12 }}
+                placeholder="Partner's email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={partnerEmail}
+                onChange={(e) => setPartnerEmail(e.target.value)}
+              />
+            )}
+
             {error && <p className="form-error">{error}</p>}
 
             <button
@@ -380,16 +481,6 @@ function OnboardingInner() {
               onChange={setLearning}
               exclude={[speaks]}
             />
-
-            {!isJoin && (
-              <input
-                className="text-input-field"
-                style={{ marginTop: 16 }}
-                placeholder="Partner email (optional)"
-                value={partnerEmail}
-                onChange={(e) => setPartnerEmail(e.target.value)}
-              />
-            )}
 
             {error && <p className="form-error">{error}</p>}
 

@@ -170,6 +170,7 @@ export function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** 6-char code from an unambiguous charset (no 0/O/1/I). */
 export function generateInviteCode(): string {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
@@ -178,3 +179,6 @@ export function generateInviteCode(): string {
   }
   return code;
 }
+
+// Uniqueness: callers must loop `while (await getCoupleByInvite(code))` before saveCouple.
+// See POST /api/couple action "create".

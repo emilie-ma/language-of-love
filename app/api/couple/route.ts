@@ -21,6 +21,10 @@ import { buildStarterLesson } from "@/lib/starter-script";
 
 const STARTER_AUTHOR = "Language of Love 💌";
 
+function isValidEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+}
+
 function storageUnavailableResponse() {
   return NextResponse.json(
     {
@@ -106,6 +110,15 @@ export async function POST(request: Request) {
       partnerEmail?: string;
     };
 
+    const email = partnerEmail?.trim() ?? "";
+    if (!email || !isValidEmail(email)) {
+      return NextResponse.json(
+        { error: "Partner email is required" },
+        { status: 400 },
+      );
+    }
+
+    // Collision-safe: regenerate until the invite index has no match.
     let inviteCode = generateInviteCode();
     while (await getCoupleByInvite(inviteCode)) {
       inviteCode = generateInviteCode();
@@ -123,7 +136,7 @@ export async function POST(request: Request) {
       coupleId: generateId("c"),
       inviteCode,
       members: [member],
-      partnerEmail: partnerEmail?.trim() || undefined,
+      partnerEmail: email,
       createdAt: new Date().toISOString(),
     };
 

@@ -65,6 +65,50 @@
   border: 1px solid #e0d0f5;
   border-radius: var(--radius-sm);
 }
+.invite-code-card {
+  margin: 20px 0;
+  padding: 28px 24px;
+  background: var(--card-bg, #ffffff);
+  border-radius: var(--card-radius, 20px);
+  box-shadow: var(--card-shadow, 0 1px 2px rgba(20, 14, 8, 0.04),
+    0 8px 24px rgba(20, 14, 8, 0.05));
+  text-align: center;
+}
+.invite-code-hero {
+  font-family: ui-monospace, "SF Mono", "Menlo", monospace;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: 0.35em;
+  color: var(--text-primary, #15110d);
+  margin: 12px 0 0;
+  padding-left: 0.35em;
+}
+.invite-code-hint {
+  font-size: 13px;
+  color: var(--text-muted, #8b8378);
+  margin-top: 14px;
+}
+.invite-email-status {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  color: var(--text-mid);
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+}
+.invite-email-status.success {
+  color: #2d6a4f;
+  border-color: #b7e4c7;
+  background: #f0faf4;
+}
+.invite-email-status.error {
+  border-color: #f5c2c0;
+  background: #fff5f5;
+}
+.invite-email-status.error p {
+  margin-bottom: 10px;
+}
 .invite-code {
   font-size: 28px;
   font-weight: 700;
@@ -73,9 +117,7 @@
   margin: 8px 0;
 }
 .invite-link {
-  font-size: 12px;
-  word-break: break-all;
-  color: var(--text-mid);
+  display: none;
 }
 
 .choice-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 20px; }
