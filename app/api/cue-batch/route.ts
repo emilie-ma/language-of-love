@@ -4,8 +4,9 @@ import { langName } from "@/lib/languages";
 import {
   LESSON_PHRASE_COUNT,
   type CueTone,
-  buildCueAnthropicPrompt,
-  nextTone,
+  buildCueBatchAnthropicPrompt,
+  phraseKey,
+  pickStaticBatch,
   pickStaticPhrase,
 } from "@/lib/prompts";
 
@@ -20,32 +21,61 @@ interface Body {
 interface Suggestion {
   cue: string;
   hint: string;
+  tone?: CueTone;
 }
 
-async function fetchOneCue(
+function normalizeBatch(
+  raw: Suggestion[],
+  partnerLearning: string,
+  speakerNative: string,
+  sameLang: boolean,
+  chineseVariant: "simplified" | "traditional" | undefined,
+  count: number,
+): Suggestion[] {
+  const variant = chineseVariant ?? "simplified";
+  const seen = new Set<string>();
+  const out: Suggestion[] = [];
+  let tenderCount = 0;
+
+  for (const item of raw) {
+    if (!item.cue || out.length >= count) continue;
+    const key = phraseKey(item.cue);
+    if (seen.has(key)) continue;
+    const tone = item.tone ?? "conversational";
+    if (tone === "tender") {
+      if (tenderCount >= 1) continue;
+      tenderCount += 1;
+    }
+    seen.add(key);
+    out.push({
+      cue: applyHanziForLang(item.cue, partnerLearning, variant),
+      hint: sameLang
+        ? ""
+        : applyHanziForLang(item.hint ?? "", speakerNative, variant),
+      tone,
+    });
+  }
+  return out;
+}
+
+async function fetchBatchCues(
   apiKey: string,
   partnerLearning: string,
   speakerNative: string,
-  tone: CueTone,
-  exclude: string[],
+  count: number,
   chineseVariant?: "simplified" | "traditional",
-): Promise<Suggestion> {
+): Promise<Suggestion[]> {
   const cueLang = langName(partnerLearning);
   const hintLang = langName(speakerNative);
   const sameLang =
     partnerLearning.slice(0, 2).toLowerCase() ===
     speakerNative.slice(0, 2).toLowerCase();
-  const topicHint =
-    exclude.length > 0
-      ? `Do not repeat or closely paraphrase these cues: ${exclude.slice(-6).join(" | ")}.`
-      : "";
 
-  const prompt = buildCueAnthropicPrompt({
+  const prompt = buildCueBatchAnthropicPrompt({
     cueLang,
     hintLang,
     sameLang,
-    tone,
-    topicHint,
+    count,
     chineseVariant,
   });
 
@@ -58,24 +88,24 @@ async function fetchOneCue(
     },
     body: JSON.stringify({
       model: "claude-sonnet-4-20250514",
-      max_tokens: 220,
+      max_tokens: 900,
       messages: [{ role: "user", content: prompt }],
     }),
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}`);
   const data = await res.json();
   const text = data.content?.[0]?.text ?? "";
-  const match = text.match(/\{[\s\S]*\}/);
-  if (!match) throw new Error("Bad cue payload");
-  const parsed = JSON.parse(match[0]) as Suggestion;
-  if (!parsed.cue) throw new Error("Missing cue");
-  const variant = chineseVariant ?? "simplified";
-  return {
-    cue: applyHanziForLang(parsed.cue, partnerLearning, variant),
-    hint: sameLang
-      ? ""
-      : applyHanziForLang(parsed.hint ?? "", speakerNative, variant),
-  };
+  const match = text.match(/\[[\s\S]*\]/);
+  if (!match) throw new Error("Bad batch payload");
+  const parsed = JSON.parse(match[0]) as Suggestion[];
+  return normalizeBatch(
+    parsed,
+    partnerLearning,
+    speakerNative,
+    sameLang,
+    chineseVariant,
+    count,
+  );
 }
 
 export async function POST(request: Request) {
@@ -95,44 +125,54 @@ export async function POST(request: Request) {
   const chineseVariant = isChineseLang(partnerLearning)
     ? normalizeChineseVariant(body.chineseVariant)
     : undefined;
-  const cues: Suggestion[] = [];
-  const seen: string[] = [];
-  let tone: CueTone = body.tones?.[0] ?? "conversational";
 
-  for (let i = 0; i < count; i++) {
-    const requestedTone = body.tones?.[i] ?? tone;
-    tone = requestedTone;
-    try {
-      if (apiKey) {
-        const one = await fetchOneCue(
-          apiKey,
-          partnerLearning,
-          speakerNative,
-          requestedTone,
-          seen,
-          chineseVariant,
-        );
-        cues.push(one);
-        seen.push(one.cue);
-        tone = nextTone(requestedTone);
-        continue;
-      }
-      throw new Error("no key");
-    } catch {
-      const fallback = pickStaticPhrase(
+  let cues: Suggestion[] = [];
+  let source: "ai" | "static" = "static";
+
+  try {
+    if (apiKey) {
+      const aiCues = await fetchBatchCues(
+        apiKey,
         partnerLearning,
         speakerNative,
-        requestedTone,
+        count,
         chineseVariant,
       );
-      cues.push(fallback);
-      seen.push(fallback.cue);
-      tone = nextTone(requestedTone);
+      if (aiCues.length >= count) {
+        cues = aiCues;
+        source = "ai";
+      } else {
+        throw new Error("incomplete batch");
+      }
+    } else {
+      throw new Error("no key");
     }
+  } catch {
+    cues = pickStaticBatch(
+      partnerLearning,
+      speakerNative,
+      count,
+      chineseVariant,
+    );
+    source = "static";
+  }
+
+  // Top up with static fallbacks if AI returned fewer than requested.
+  const seen = cues.map((c) => phraseKey(c.cue));
+  while (cues.length < count) {
+    const extra = pickStaticPhrase(
+      partnerLearning,
+      speakerNative,
+      undefined,
+      chineseVariant,
+      seen,
+    );
+    cues.push(extra);
+    seen.push(phraseKey(extra.cue));
   }
 
   return NextResponse.json({
-    cues,
-    source: apiKey ? "ai" : "static",
+    cues: cues.slice(0, count),
+    source,
   });
 }

@@ -537,17 +537,26 @@ export function useCameraRecording(
   );
 
   const confirmPendingSegment = useCallback(() => {
+    // Commit pending → segments in a microtask so we never nest setState inside
+    // setPendingSegment's updater (React Strict Mode double-invoke added 2 segments
+    // → counter jumped 1 → 3). Dedupe by segment id if updater runs twice.
     setPendingSegment((p) => {
       if (!p) return null;
-      cumulativeMsRef.current += p.durationMs;
-      setSegments((prev) => [...prev, p]);
-      const heard = p.transcript.length;
-      flashToast(
-        heard > 0
-          ? `Saved · heard ${heard} phrase${heard === 1 ? "" : "s"}`
-          : "Saved",
-        1300,
-      );
+      const seg = p;
+      queueMicrotask(() => {
+        cumulativeMsRef.current += seg.durationMs;
+        setSegments((prev) => {
+          if (prev.some((s) => s.id === seg.id)) return prev;
+          return [...prev, seg];
+        });
+        const heard = seg.transcript.length;
+        flashToast(
+          heard > 0
+            ? `Saved · heard ${heard} phrase${heard === 1 ? "" : "s"}`
+            : "Saved",
+          1300,
+        );
+      });
       return null;
     });
   }, [flashToast]);

@@ -122,16 +122,16 @@ export const PHRASE_POOL: PhraseEntry[] = [
   },
   {
     tone: "conversational",
-    en: "What are you doing right now? I am thinking about you",
-    es: "¿Qué estás haciendo ahora? Estoy pensando en ti",
-    fr: "Qu'est-ce que tu fais là tout de suite ? Je pense à toi",
-    ko: "지금 뭐 하고 있어? 네 생각하고 있었어",
-    zh: "你现在在做什么？我刚刚一直在想你",
-    ja: "今何してる？あなたのことを考えてた",
-    pt: "O que você está fazendo agora? Estou pensando em você",
-    de: "Was machst du gerade? Ich habe an dich gedacht",
-    it: "Cosa stai facendo adesso? Stavo pensando a te",
-    ru: "Что ты сейчас делаешь? Я думал о тебе",
+    en: "What are you up to right now? I am curious",
+    es: "¿Qué estás haciendo ahora? Tengo curiosidad",
+    fr: "Qu'est-ce que tu fais là tout de suite ? Je suis curieux",
+    ko: "지금 뭐 하고 있어? 궁금해",
+    zh: "你现在在做什么？我很好奇",
+    ja: "今何してる？気になる",
+    pt: "O que você está fazendo agora? Estou curioso",
+    de: "Was machst du gerade? Ich bin neugierig",
+    it: "Cosa stai facendo adesso? Sono curioso",
+    ru: "Что ты сейчас делаешь? Мне интересно",
   },
   {
     tone: "conversational",
@@ -239,38 +239,207 @@ export const PHRASE_POOL: PhraseEntry[] = [
     ru: "Если бы мы могли заказать что угодно прямо сейчас, что бы ты выбрал?",
   },
   {
+    tone: "conversational",
+    en: "What do you want for dinner tonight? I am open to ideas",
+    es: "¿Qué quieres cenar esta noche? Estoy abierto a ideas",
+    fr: "Tu veux quoi pour le dîner ce soir ? Je suis ouvert aux idées",
+    ko: "오늘 저녁 뭐 먹고 싶어? 뭐든 괜찮아",
+    zh: "今晚晚饭想吃什么？我都可以",
+    ja: "今夜の夕飯何がいい？何でもいいよ",
+    pt: "O que você quer jantar hoje? Estou aberto a ideias",
+    de: "Was möchtest du heute Abend essen? Ich bin offen für Ideen",
+    it: "Cosa vuoi per cena stasera? Sono aperto a idee",
+    ru: "Что хочешь на ужин сегодня? Я открыт к идеям",
+  },
+  {
+    tone: "conversational",
+    en: "How did you sleep last night? Be honest with me",
+    es: "¿Cómo dormiste anoche? Sé honesto conmigo",
+    fr: "Comment as-tu dormi cette nuit ? Sois honnête avec moi",
+    ko: "어젯밤 잘 잤어? 솔직히 말해줘",
+    zh: "昨晚睡得怎么样？老实告诉我",
+    ja: "昨夜よく眠れた？正直に教えて",
+    pt: "Como você dormiu ontem à noite? Seja honesto comigo",
+    de: "Wie hast du letzte Nacht geschlafen? Sei ehrlich mit mir",
+    it: "Come hai dormito stanotte? Sii onesto con me",
+    ru: "Как ты спал прошлой ночью? Будь честен со мной",
+  },
+  {
+    tone: "conversational",
+    en: "Tell me one thing that went well for you today",
+    es: "Cuéntame una cosa que te salió bien hoy",
+    fr: "Dis-moi une chose qui s'est bien passée pour toi aujourd'hui",
+    ko: "오늘 잘 된 일 하나만 말해줘",
+    zh: "告诉我今天有一件什么事进行得很顺利",
+    ja: "今日うまくいったことを一つ教えて",
+    pt: "Me conta uma coisa que deu certo hoje",
+    de: "Erzähl mir eine Sache, die heute gut gelaufen ist",
+    it: "Dimmi una cosa che è andata bene oggi",
+    ru: "Расскажи одну вещь, которая сегодня прошла хорошо",
+  },
+  {
+    tone: "conversational",
+    en: "Do you need me to pick anything up on the way home?",
+    es: "¿Necesitas que recoja algo de camino a casa?",
+    fr: "Tu as besoin que je prenne quelque chose en rentrant ?",
+    ko: "집에 오는 길에 뭐 사올까?",
+    zh: "回家路上需要我帮你带什么东西吗？",
+    ja: "帰り道に何か買ってこようか？",
+    pt: "Precisa que eu pegue algo a caminho de casa?",
+    de: "Soll ich auf dem Heimweg etwas mitbringen?",
+    it: "Devo prendere qualcosa mentre torno a casa?",
+    ru: "Нужно что-нибудь захватить по дороге домой?",
+  },
+  {
+    tone: "conversational",
+    en: "What are you up to right now? Tell me everything",
+    es: "¿Qué estás haciendo ahora? Cuéntame todo",
+    fr: "Qu'est-ce que tu fais là ? Raconte-moi tout",
+    ko: "지금 뭐 해? 다 말해줘",
+    zh: "你现在在忙什么？都跟我说说",
+    ja: "今何してる？全部教えて",
+    pt: "O que você está fazendo agora? Me conta tudo",
+    de: "Was machst du gerade? Erzähl mir alles",
+    it: "Cosa stai facendo adesso? Dimmi tutto",
+    ru: "Чем занят прямо сейчас? Расскажи мне всё",
+  },
+  {
+    tone: "conversational",
+    en: "Did you get a chance to take a break today at all?",
+    es: "¿Tuviste chance de descansar un poco hoy?",
+    fr: "Tu as eu l'occasion de faire une pause aujourd'hui ?",
+    ko: "오늘 잠깐이라도 쉴 시간 있었어?",
+    zh: "今天有没有机会稍微休息一下？",
+    ja: "今日ちょっとでも休憩取れた？",
+    pt: "Conseguiu dar uma pausa hoje?",
+    de: "Hattest du heute eine Chance, eine Pause zu machen?",
+    it: "Sei riuscito a fare una pausa oggi?",
+    ru: "Удалось сегодня хоть немного отдохнуть?",
+  },
+  {
+    tone: "conversational",
+    en: "What's the weather like where you are right now?",
+    es: "¿Qué tiempo hace donde estás ahora?",
+    fr: "Il fait quel temps chez toi en ce moment ?",
+    ko: "지금 거기 날씨 어때?",
+    zh: "你那边现在天气怎么样？",
+    ja: "今そっちの天気どう？",
+    pt: "Como está o tempo aí agora?",
+    de: "Wie ist das Wetter bei dir gerade?",
+    it: "Che tempo fa da te adesso?",
+    ru: "Какая погода у тебя сейчас?",
+  },
+  {
+    tone: "conversational",
+    en: "Tell me about the best part of your morning so far",
+    es: "Cuéntame lo mejor de tu mañana hasta ahora",
+    fr: "Raconte-moi le meilleur moment de ta matinée jusqu'ici",
+    ko: "오늘 아침 중 제일 좋았던 순간 말해줘",
+    zh: "跟我说说你今天早上最好的那一刻",
+    ja: "今朝いちばんよかったことを教えて",
+    pt: "Me conta a melhor parte da sua manhã até agora",
+    de: "Erzähl mir vom besten Moment deines Morgens bisher",
+    it: "Raccontami la parte migliore della tua mattinata finora",
+    ru: "Расскажи о лучшем моменте твоего утра",
+  },
+  {
+    tone: "conversational",
+    en: "Is work stressing you out today? Talk to me about it",
+    es: "¿El trabajo te estresa hoy? Háblame de eso",
+    fr: "Le travail te stresse aujourd'hui ? Parle-m'en",
+    ko: "오늘 일 때문에 스트레스 받아? 나한테 말해줘",
+    zh: "今天工作让你压力大吗？跟我说说",
+    ja: "今日仕事でストレス溜まってる？話して",
+    pt: "O trabalho está te estressando hoje? Me conta",
+    de: "Stresst dich die Arbeit heute? Rede mit mir darüber",
+    it: "Il lavoro ti stressa oggi? Parlane con me",
+    ru: "Работа сегодня тебя напрягает? Расскажи мне",
+  },
+  {
+    tone: "conversational",
+    en: "What show or video have you been watching lately?",
+    es: "¿Qué serie o video has estado viendo últimamente?",
+    fr: "Quelle série ou vidéo tu regardes en ce moment ?",
+    ko: "요즘 무슨 드라마나 영상 봐?",
+    zh: "你最近在追什么剧或看什么视频？",
+    ja: "最近何の番組か動画見てる？",
+    pt: "Que série ou vídeo você tem assistido ultimamente?",
+    de: "Welche Serie oder welches Video schaust du gerade?",
+    it: "Che serie o video stai guardando ultimamente?",
+    ru: "Какой сериал или видео ты смотришь в последнее время?",
+  },
+  {
+    tone: "tender",
+    en: "You make me really happy — just so you know",
+    es: "Me haces muy feliz — solo para que lo sepas",
+    fr: "Tu me rends vraiment heureux — je voulais te le dire",
+    ko: "너 때문에 정말 행복해 — 그냥 말해주고 싶었어",
+    zh: "你让我觉得特别幸福——就是想让你知道",
+    ja: "あなたのおかげで本当に幸せ — 伝えたくて",
+    pt: "Você me deixa muito feliz — só queria que soubesse",
+    de: "Du machst mich wirklich glücklich — wollte dir das sagen",
+    it: "Mi rendi davvero felice — volevo che lo sapessi",
+    ru: "Ты делаешь меня по-настоящему счастливым — просто знай это",
+  },
+  {
     tone: "playful",
-    en: "Tell me one tiny thing you are proud of yourself for today",
-    es: "Dime una cosita de la que estés orgulloso hoy",
-    fr: "Dis-moi une petite chose dont tu es fier aujourd'hui",
-    ko: "오늘 네가 스스로 자랑스러워한 작은 일 하나 말해줘",
-    zh: "告诉我一件你今天为自己感到骄傲的小事",
-    ja: "今日自分を誇りに思った小さなことを一つ教えて",
-    pt: "Me diga uma coisinha da qual você se orgulha hoje",
-    de: "Sag mir eine kleine Sache, auf die du heute stolz bist",
-    it: "Dimmi una piccola cosa di cui sei orgoglioso oggi",
-    ru: "Расскажи одну маленькую вещь, которой ты сегодня гордишься",
+    en: "Pick a place — anywhere — and let's go there soon",
+    es: "Elige un lugar — donde sea — e iremos pronto",
+    fr: "Choisis un endroit — n'importe où — on ira bientôt",
+    ko: "아무 데나 골라봐 — 곧 같이 가자",
+    zh: "随便选个地方——我们很快就去",
+    ja: "どこでもいいから選んで — 近いうちに行こう",
+    pt: "Escolhe um lugar — qualquer um — e vamos em breve",
+    de: "Wähl einen Ort — irgendeinen — und wir gehen bald hin",
+    it: "Scegli un posto — ovunque — e ci andiamo presto",
+    ru: "Выбери место — любое — и скоро поедем туда",
+  },
+  {
+    tone: "playful",
+    en: "Rate your day from one to ten — and explain your score",
+    es: "Califica tu día del uno al diez — y explica tu puntaje",
+    fr: "Note ta journée de un à dix — et explique ton score",
+    ko: "오늘 하루 1에서 10점으로 매겨봐 — 이유도 말해줘",
+    zh: "给今天打个一到十分——说说为什么",
+    ja: "今日を1から10で評価して — 理由も教えて",
+    pt: "Dê uma nota de um a dez pro seu dia — e explique",
+    de: "Bewerte deinen Tag von eins bis zehn — und erkläre warum",
+    it: "Vota la tua giornata da uno a dieci — e spiega il voto",
+    ru: "Оцени свой день от одного до десяти — и объясни почему",
+  },
+  {
+    tone: "playful",
+    en: "What's one small thing I could do for you this week?",
+    es: "¿Qué pequeña cosa podría hacer por ti esta semana?",
+    fr: "Quelle petite chose je pourrais faire pour toi cette semaine ?",
+    ko: "이번 주 내가 해줄 수 있는 작은 일 하나 뭐야?",
+    zh: "这周我能为你做的一件小事是什么？",
+    ja: "今週私にできる小さなこと、何がある？",
+    pt: "Qual coisinha eu poderia fazer por você esta semana?",
+    de: "Was könnte ich diese Woche Kleines für dich tun?",
+    it: "Cosa potrei fare di piccolo per te questa settimana?",
+    ru: "Что маленькое я мог бы для тебя сделать на этой неделе?",
   },
 ];
 
-/** Dice / Ideas sheet seeds — longer, everyday couple talk, minimal emoji. */
+/** Dice / Ideas sheet seeds — everyday couple chat, minimal romance. */
 export const INSPO_SEEDS: readonly string[] = [
   "How was your day? I want to hear everything.",
   "Did you eat lunch yet? Tell me what you had.",
-  "What are you doing right now? I was thinking about you.",
-  "I missed you today — what kept you busy?",
-  "Are you tired? You should rest soon if you can.",
-  "What made you laugh today? I want that story.",
-  "Let's plan something fun for this weekend together.",
-  "Tell me one tiny win from your day.",
-  "Say one thing you're proud of them for lately.",
-  "Share a small worry you've been carrying this week.",
-  "Describe what you're listening to right now.",
-  "Ask what they need from you this week.",
-  "Tell them what dinner you'd cook for them tonight.",
-  "Make up a silly compliment and say it out loud.",
-  "Promise them one tiny thing you'll do soon.",
-  "Read them one line from your day, word for word.",
+  "What are you up to right now?",
+  "Are you tired? You should rest soon.",
+  "What made you laugh today?",
+  "Did anything annoying happen at work?",
+  "What do you want for dinner tonight?",
+  "How did you sleep last night?",
+  "Tell me one thing that went well today.",
+  "Do you need me to pick anything up on the way home?",
+  "What's the weather like where you are?",
+  "Rate your day from one to ten — explain your score.",
+  "Let's plan something fun for this weekend.",
+  "What show have you been watching lately?",
+  "Tell me about the best part of your morning.",
+  "What's one small thing I could do for you this week?",
 ];
 
 export function normalizeLangCode(code: string | undefined): LangCode {
@@ -296,6 +465,45 @@ export function normalizeLangCode(code: string | undefined): LangCode {
 export interface CueSuggestion {
   cue: string;
   hint: string;
+  tone?: CueTone;
+}
+
+/** First three words — dedupe similar lines in a batch. */
+export function phraseKey(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 3)
+    .join(" ");
+}
+
+function shuffle<T>(arr: T[]): T[] {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** ~50% conversational, ~30% warm (tender), ~20% playful — max 1 tender in 4. */
+export function batchTonePlan(count: number): CueTone[] {
+  const plan: CueTone[] = [];
+  let tenderUsed = false;
+  for (let i = 0; i < count; i++) {
+    const slot = i % 5;
+    if (!tenderUsed && (slot === 2 || (count <= 4 && i === count - 2))) {
+      plan.push("tender");
+      tenderUsed = true;
+    } else if (slot === 4 || i === count - 1) {
+      plan.push("playful");
+    } else {
+      plan.push("conversational");
+    }
+  }
+  return shuffle(plan);
 }
 
 export function pickStaticPhrase(
@@ -303,6 +511,7 @@ export function pickStaticPhrase(
   speakerNative: string,
   tone?: CueTone,
   chineseVariant?: ChineseVariant,
+  excludeKeys: string[] = [],
 ): CueSuggestion {
   const cueLang = normalizeLangCode(partnerLearning);
   const hintLang = normalizeLangCode(speakerNative);
@@ -311,9 +520,11 @@ export function pickStaticPhrase(
     const toned = pool.filter((p) => p.tone === tone);
     if (toned.length) pool = toned;
   }
-  const entry = pool.length
-    ? pool[Math.floor(Math.random() * pool.length)]
-    : PHRASE_POOL[Math.floor(Math.random() * PHRASE_POOL.length)];
+  const shuffled = shuffle(pool);
+  const entry =
+    shuffled.find((p) => !excludeKeys.includes(phraseKey(p[cueLang] ?? p.en ?? ""))) ??
+    shuffled[0] ??
+    PHRASE_POOL[Math.floor(Math.random() * PHRASE_POOL.length)];
   const rawCue = entry[cueLang] ?? entry.en ?? "How was your day? Tell me everything.";
   const variant = chineseVariant ?? "simplified";
   const cue = applyHanziForLang(rawCue, partnerLearning, variant);
@@ -322,13 +533,36 @@ export function pickStaticPhrase(
     hintLang === cueLang || !hintRaw
       ? ""
       : applyHanziForLang(hintRaw, speakerNative, variant);
-  return { cue, hint };
+  return { cue, hint, tone: entry.tone ?? tone ?? "conversational" };
+}
+
+export function pickStaticBatch(
+  partnerLearning: string,
+  speakerNative: string,
+  count: number,
+  chineseVariant?: ChineseVariant,
+): CueSuggestion[] {
+  const tones = batchTonePlan(count);
+  const out: CueSuggestion[] = [];
+  const seenKeys: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const one = pickStaticPhrase(
+      partnerLearning,
+      speakerNative,
+      tones[i],
+      chineseVariant,
+      seenKeys,
+    );
+    out.push(one);
+    seenKeys.push(phraseKey(one.cue));
+  }
+  return out;
 }
 
 export const LESSON_PHRASE_COUNT = 4;
 
 export function toneLabel(tone: CueTone): string {
-  if (tone === "tender") return "tender and romantic";
+  if (tone === "tender") return "warm and affectionate (max one per session — caring, not mushy)";
   if (tone === "conversational")
     return "everyday conversational between partners (check-ins, daily life, caring questions)";
   return "playful or light planning (weekend ideas, silly compliments)";
@@ -356,9 +590,11 @@ export function buildCueAnthropicPrompt(opts: {
 
   return `You are writing ONE on-screen cue for a couple's language-exchange video recording.
 
-The speaker will say this phrase out loud, on camera, for their romantic partner. Tone for this cue: ${toneLabel(tone)}.
+The speaker will say this phrase out loud, on camera, for their partner. Tone for this cue: ${toneLabel(tone)}.
 
-Mix reference (do not copy verbatim): tender ("I love you", "You make me happy"), conversational ("How was your day? I want to hear everything.", "Did you eat lunch yet? Tell me what you had.", "What are you doing right now?", "I missed you today — what kept you busy?", "Are you tired? You should rest soon.", "What made you laugh today?"), playful (weekend plans, silly compliments).
+Most cues should sound like normal couple chat — checking in, daily life, food, plans, feelings about the day. At most ONE explicitly romantic line per session; avoid "I love you", "thinking about you", and "love this" unless tone is tender.
+
+Everyday examples (prefer these): "How was your day? I want to hear everything.", "Did you eat lunch yet?", "What are you up to right now?", "Are you tired?", "What made you laugh today?", "What do you want for dinner tonight?"
 
 Constraints:
 - Cue language: ${cueLang} (8-18 words — roughly 1.5-2 lines on a phone, complete natural sentence(s)). The cue MUST be written in ${cueLang}.
@@ -368,4 +604,40 @@ ${hintInstruction}
 ${chineseRule ? `${chineseRule}\n` : ""}${topicHint ? `- ${topicHint}` : ""}
 
 Return ONLY a JSON object: { "cue": string, "hint": string }`;
+}
+
+export function buildCueBatchAnthropicPrompt(opts: {
+  cueLang: string;
+  hintLang: string;
+  sameLang: boolean;
+  count: number;
+  chineseVariant?: "simplified" | "traditional";
+}): string {
+  const { cueLang, hintLang, sameLang, count, chineseVariant } = opts;
+  const chineseRule =
+    chineseVariant === "traditional"
+      ? "- Use Traditional Chinese characters (繁體) for cues."
+      : chineseVariant === "simplified"
+        ? "- Use Simplified Chinese characters (简体) for cues."
+        : "";
+  const hintInstruction = sameLang
+    ? `- Hint: empty string for each item — same language as cue.`
+    : `- Hint language: ${hintLang} (short translation, 8-14 words each).`;
+
+  return `Generate ${count} DIFFERENT conversational phrases a partner would say to their significant other in a language-exchange video.
+
+Mix: ~50% everyday conversation (check-ins, food, work, sleep, plans), ~30% warm/caring (NOT mushy — max ONE explicitly romantic line in the whole batch), ~20% playful/planning.
+
+At most ONE line may be explicitly romantic ("I love you" style). The rest must sound like normal couple chat. No two phrases should repeat themes or opening words. 8-18 words each.
+
+Everyday examples: "How was your day? I want to hear everything.", "Did you eat lunch yet? Tell me what you had.", "What are you up to right now?", "Are you tired? You should rest soon.", "What made you laugh today?", "What do you want for dinner tonight?"
+
+Avoid repeating: "I love you", "thinking about you", "love this" across the batch.
+
+Constraints:
+- Cue language: ${cueLang} for every "cue" field.
+${hintInstruction}
+- Wholesome — not crude. No "Hi"/"Hello" openers.
+${chineseRule ? `${chineseRule}\n` : ""}
+Return ONLY a JSON array of ${count} objects: [{ "cue": string, "hint": string, "tone": "conversational"|"tender"|"playful" }, ...]`;
 }

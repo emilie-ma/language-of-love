@@ -165,12 +165,15 @@ function RecordContent() {
 
   const isFreeform = topic === "freeform";
 
-  /** 1-based phrase the user is recording or confirming (1..4). */
+  /**
+   * Single source of truth for phrase progress: committed `segments.length`.
+   * - Display: Phrase (segments.length + 1) of 4 while still recording.
+   * - Cue queue index: phraseIndex === segments.length (0-based slot for next clip).
+   * Do NOT use cueIndex, pendingSegment, or phraseQueue length for the counter.
+   */
   const currentPhraseNumber = Math.min(
     LESSON_PHRASE_COUNT,
-    segments.length >= LESSON_PHRASE_COUNT
-      ? LESSON_PHRASE_COUNT
-      : segments.length + 1,
+    segments.length + 1,
   );
   const phraseIndex = segments.length;
 
