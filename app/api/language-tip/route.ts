@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ text });
   } catch {
     return NextResponse.json({
-      text: "Try responding with a question about their language or culture! It keeps the conversation flowing 💬",
+      text: "Try responding with a question about their language or culture! It keeps the conversation flowing.",
     });
   }
 }

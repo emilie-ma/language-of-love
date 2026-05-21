@@ -111,7 +111,7 @@ export interface UseCameraRecording {
   totalSeconds: number;
   segments: RecordingSegment[];
   /**
-   * The just-recorded segment waiting on the user's ✓ / ✕ confirmation.
+   * The just-recorded segment waiting on the user's Keep / Redo confirmation.
    * Until confirmed it is NOT in `segments` and is NOT counted toward the
    * cumulative transcript offset — so a discard cleanly rewinds.
    */

@@ -119,10 +119,10 @@ export function JournalCard({
           <span className="journal-soft-tag">{phraseTag}</span>
         ) : null}
         <span className={`journal-practice-dot ${statusKind}`} aria-hidden />
-        <span className={`journal-status-line ${statusKind}`}>
+        <span className={`journal-status-line icon-btn ${statusKind}`}>
           {statusKind === "practiced" && (
             <AppIcon icon={Check} size={12} className="app-icon-accent" />
-          )}{" "}
+          )}
           {statusLabel}
         </span>
       </div>

@@ -182,7 +182,12 @@
   font-family: inherit;
 }
 .choice-card.selected { border-color: var(--accent); background: var(--accent-light); }
-.choice-card .emoji { font-size: 28px; }
+.choice-card .choice-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 4px;
+}
 .choice-card h3 { font-size: 16px; margin-top: 8px; }
 .choice-card p { font-size: 12px; color: var(--text-mid); margin-top: 4px; }
 
@@ -202,7 +207,11 @@
   font-family: inherit;
 }
 .topic-chip.selected { border-color: var(--accent); background: var(--accent-light); }
-.topic-chip .emoji { font-size: 22px; }
+.topic-chip .topic-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 .topic-chip .label { font-weight: 600; font-size: 14px; margin-top: 6px; display: block; }
 
 .script-box {

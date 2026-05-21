@@ -10,14 +10,15 @@ import {
   Globe,
   Heart,
   HelpCircle,
+  LanguageBadge,
   Languages,
   Lock,
   MapPin,
   MessageCircle,
   Sparkles,
+  UserRound,
   Users,
 } from "./AppIcons";
-import { LanguageBadge } from "./AppIcons";
 import { langAbbrev } from "@/lib/languages";
 
 const LANGUAGES = [
@@ -289,10 +290,10 @@ function ChatPage({ profile, onBack }) {
         body: JSON.stringify({
           profileName: profile.name,
           speaks: profile.speaks.map(
-            (l: string) => LANGUAGES.find((x) => x.code === l)?.displayName ?? l,
+            (l: string) => LANGUAGES.find((x) => x.code === l)?.name ?? l,
           ),
           learning: profile.learning.map(
-            (l: string) => LANGUAGES.find((x) => x.code === l)?.displayName ?? l,
+            (l: string) => LANGUAGES.find((x) => x.code === l)?.name ?? l,
           ),
           lastMessage: lastMsg?.text || "안녕하세요! 오늘 어때요?",
         }),
@@ -322,7 +323,8 @@ function ChatPage({ profile, onBack }) {
         <div>
           <div className="chat-name">{profile.name}</div>
           <div className="chat-lang-hint">
-            {profile.speaks.map(l => LANGUAGES.find(x => x.code === l)?.flag).join("")} ↔ {profile.learning.map(l => LANGUAGES.find(x => x.code === l)?.flag).join("")}
+            {profile.speaks.map((l: string) => langAbbrev(l)).join(" · ")} ↔{" "}
+            {profile.learning.map((l: string) => langAbbrev(l)).join(" · ")}
           </div>
         </div>
       </div>
@@ -339,14 +341,22 @@ function ChatPage({ profile, onBack }) {
             <div key={msg.id} className={`msg-wrap ${msg.mine ? "mine" : ""}`}>
               <div>
                 <div className={`msg-bubble ${msg.mine ? "mine" : "theirs"}`}>{msg.text}</div>
-                {msg.translation && <div className="msg-translation">✨ {msg.translation}</div>}
+                {msg.translation && (
+                  <div className="msg-translation icon-btn">
+                    <AppIcon icon={Sparkles} size={12} className="app-icon-muted" />
+                    {msg.translation}
+                  </div>
+                )}
                 <div className="msg-time">{msg.time}</div>
               </div>
             </div>
           ))}
           {showHint && (
             <div className="ai-hint-box">
-              <div className="hint-label">✨ Language tip</div>
+              <div className="hint-label icon-btn">
+                <AppIcon icon={Sparkles} size={12} className="app-icon-muted" />
+                Language tip
+              </div>
               {loadingHint ? "Finding a helpful tip..." : hintText}
             </div>
           )}
@@ -385,9 +395,14 @@ function ProfilePage() {
     <div className="page">
       <div className="my-profile">
         <div className="profile-card-big">
-          <div className="profile-avatar-big">😊</div>
+          <div className="profile-avatar-big">
+            <AppIcon icon={UserRound} size={40} className="app-icon-muted" />
+          </div>
           <div className="profile-name-big">You</div>
-          <div className="profile-city">📍 Your City</div>
+          <div className="profile-city icon-btn">
+            <AppIcon icon={MapPin} size={14} className="app-icon-muted" />
+            Your City
+          </div>
           <div className="profile-stat-row">
             <div className="stat-box"><div className="stat-num">4</div><div className="stat-lbl">Matches</div></div>
             <div className="stat-box"><div className="stat-num">12</div><div className="stat-lbl">Chats</div></div>
@@ -408,15 +423,17 @@ function ProfilePage() {
         <div className="section-label" style={{ marginBottom: 8 }}>Settings</div>
         <div className="settings-card">
           {[
-            { icon: "🌍", label: "Languages", sub: "Manage your languages" },
-            { icon: "🔔", label: "Notifications", sub: "Match & message alerts" },
-            { icon: "💞", label: "Couple mode", sub: "Learn together" },
-            { icon: "🔒", label: "Privacy", sub: "Who can see your profile" },
-            { icon: "❓", label: "Help", sub: "FAQ & support" },
+            { icon: Languages, label: "Languages", sub: "Manage your languages" },
+            { icon: Bell, label: "Notifications", sub: "Match & message alerts" },
+            { icon: Heart, label: "Couple mode", sub: "Learn together" },
+            { icon: Lock, label: "Privacy", sub: "Who can see your profile" },
+            { icon: HelpCircle, label: "Help", sub: "FAQ & support" },
           ].map(item => (
             <div key={item.label} className="settings-item">
               <div className="settings-item-left">
-                <div className="settings-icon">{item.icon}</div>
+                <div className="settings-icon">
+                  <AppIcon icon={item.icon} size={18} className="app-icon-muted" />
+                </div>
                 <div>
                   <div style={{ fontSize: 14, fontWeight: 500 }}>{item.label}</div>
                   <div style={{ fontSize: 12, color: "var(--text-light)", marginTop: 1 }}>{item.sub}</div>
@@ -450,7 +467,8 @@ function Onboarding({ onDone }) {
         <div className="onboarding-langs">
           {LANGUAGES.map(l => (
             <button key={l.code} className={`lang-pick-btn ${speaks.includes(l.code) ? "selected" : ""}`} onClick={() => toggleLang(l.code, speaks, setSpeaks)}>
-              <span>{l.flag}</span>{l.displayName}
+              <LanguageBadge code={l.code} />
+              {l.name}
             </button>
           ))}
         </div>
@@ -464,7 +482,8 @@ function Onboarding({ onDone }) {
         <div className="onboarding-langs">
           {LANGUAGES.filter(l => !speaks.includes(l.code)).map(l => (
             <button key={l.code} className={`lang-pick-btn ${learning.includes(l.code) ? "selected" : ""}`} onClick={() => toggleLang(l.code, learning, setLearning)}>
-              <span>{l.flag}</span>{l.displayName}
+              <LanguageBadge code={l.code} />
+              {l.name}
             </button>
           ))}
         </div>
@@ -479,7 +498,10 @@ function Onboarding({ onDone }) {
           <input className="text-input-field" placeholder="Your name..." value={name} onChange={e => setName(e.target.value)} />
           <div style={{ marginTop: 20 }}>
             <div style={{ fontSize: 14, fontWeight: 500, color: "var(--text-dark)", marginBottom: 4 }}>Are you learning as a couple?</div>
-            <div style={{ fontSize: 13, color: "var(--text-mid)", marginBottom: 8 }}>Mixed-language couples can share a profile and learn each other's languages together 💞</div>
+            <div style={{ fontSize: 13, color: "var(--text-mid)", marginBottom: 8 }}>
+              Mixed-language couples can share a profile and learn each other&apos;s
+              languages together.
+            </div>
             <div className={`couple-toggle ${isCouple ? "on" : ""}`} onClick={() => setIsCouple(x => !x)}>
               <div className="toggle-dot" />
               <div>
@@ -517,7 +539,19 @@ function Onboarding({ onDone }) {
           {steps.map((_, i) => <div key={i} className={`step-dot ${i === step ? "active" : ""}`} />)}
         </div>
         <button className="onboarding-btn" disabled={!curr.valid} onClick={() => step < steps.length - 1 ? setStep(s => s + 1) : onDone()}>
-          {step < steps.length - 1 ? "Continue →" : "Find my matches ✨"}
+          <span className="icon-btn">
+            {step < steps.length - 1 ? (
+              <>
+                Continue
+                <AppIcon icon={ChevronRight} size={14} />
+              </>
+            ) : (
+              <>
+                Find my matches
+                <AppIcon icon={Sparkles} size={14} className="app-icon-accent" />
+              </>
+            )}
+          </span>
         </button>
       </div>
     </div>

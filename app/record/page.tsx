@@ -437,7 +437,7 @@ function RecordContent() {
   }, [segments.length, targetSegments]);
 
   const segmentProgressBars = useMemo(() => {
-    // Four slots — fill only on ✓ confirm. Pending/recording animates the next slot.
+    // Four slots — fill only on Keep confirm. Pending/recording animates the next slot.
     const bars: { fill: number; isLive?: boolean; isPending?: boolean }[] = [];
     for (let i = 0; i < segments.length; i++) bars.push({ fill: 1 });
     if (pendingSegment) {
@@ -778,7 +778,7 @@ function RecordContent() {
             </div>
           )}
 
-          {/* Post-segment confirm row: ✕ Redo / ✓ Keep */}
+          {/* Post-segment confirm row: Redo / Keep */}
           {!recording && pendingSegment && (
             <div className="cam-confirm-row" role="group" aria-label="Confirm clip">
               <button

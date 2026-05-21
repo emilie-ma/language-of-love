@@ -301,7 +301,7 @@
   to { transform: translate(-50%, 0); opacity: 1; }
 }
 
-/* Post-segment confirm row — ✕ Redo / ✓ Keep */
+/* Post-segment confirm row — Redo / Keep */
 .cam-confirm-row {
   display: flex;
   align-items: center;

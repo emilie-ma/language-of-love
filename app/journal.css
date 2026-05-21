@@ -206,7 +206,7 @@
   letter-spacing: 0.1px;
   white-space: nowrap;
 }
-.journal-pill .pill-emoji { font-size: 12.5px; line-height: 1; }
+.journal-pill .pill-icon { display: inline-flex; align-items: center; }
 
 .journal-body {
   font-size: 15px;
