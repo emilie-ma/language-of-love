@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 
+const resend = new Resend(process.env.RESEND_API_KEY);
+
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
@@ -31,8 +33,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invite code and link are required" }, { status: 400 });
   }
 
-  const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey) {
+  if (!process.env.RESEND_API_KEY?.trim()) {
     return NextResponse.json(
       { error: "Email not configured", configured: false },
       { status: 503 },
@@ -40,8 +41,8 @@ export async function POST(request: Request) {
   }
 
   const from =
-    process.env.RESEND_FROM_EMAIL?.trim() || "Language of Love <hello@languageoflove.app>";
-  const resend = new Resend(apiKey);
+    process.env.RESEND_FROM_EMAIL?.trim() ??
+    "Language of Love <hello@languageoflove.app>";
   const subject = `${starterName} invited you to Language of Love`;
 
   const text = [
@@ -70,26 +71,18 @@ export async function POST(request: Request) {
     </div>
   `.trim();
 
-  try {
-    const { error } = await resend.emails.send({
-      from,
-      to,
-      subject,
-      text,
-      html,
-    });
+  const { data, error } = await resend.emails.send({
+    from,
+    to: [to],
+    subject,
+    text,
+    html,
+  });
 
-    if (error) {
-      console.error("Resend error:", error);
-      return NextResponse.json(
-        { error: error.message || "Failed to send email" },
-        { status: 500 },
-      );
-    }
-
-    return NextResponse.json({ ok: true, configured: true });
-  } catch (err) {
-    console.error("Send invite failed:", err);
-    return NextResponse.json({ error: "Failed to send email" }, { status: 500 });
+  if (error) {
+    console.error("Resend error:", error);
+    return NextResponse.json({ error: error.message }, { status: 500 });
   }
+
+  return NextResponse.json({ ok: true, configured: true, id: data?.id });
 }
