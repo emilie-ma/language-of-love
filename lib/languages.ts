@@ -5,30 +5,27 @@ export interface LanguageOption {
   code: string;
   displayName: string;
   speechRecognitionLang: string;
-  flag: string;
   /** When set, picking this language also selects simplified vs traditional. */
   chineseVariant?: ChineseVariant;
 }
 
 export const LANGUAGES: readonly LanguageOption[] = [
-  { code: "en", displayName: "English", speechRecognitionLang: "en-US", flag: "🇬🇧" },
-  { code: "es", displayName: "Spanish", speechRecognitionLang: "es-ES", flag: "🇪🇸" },
-  { code: "fr", displayName: "French", speechRecognitionLang: "fr-FR", flag: "🇫🇷" },
-  { code: "de", displayName: "German", speechRecognitionLang: "de-DE", flag: "🇩🇪" },
-  { code: "it", displayName: "Italian", speechRecognitionLang: "it-IT", flag: "🇮🇹" },
-  { code: "pt", displayName: "Portuguese", speechRecognitionLang: "pt-BR", flag: "🇧🇷" },
+  { code: "en", displayName: "English", speechRecognitionLang: "en-US" },
+  { code: "es", displayName: "Spanish", speechRecognitionLang: "es-ES" },
+  { code: "fr", displayName: "French", speechRecognitionLang: "fr-FR" },
+  { code: "de", displayName: "German", speechRecognitionLang: "de-DE" },
+  { code: "it", displayName: "Italian", speechRecognitionLang: "it-IT" },
+  { code: "pt", displayName: "Portuguese", speechRecognitionLang: "pt-BR" },
   {
     code: "zh-CN",
     displayName: "Mandarin (Simplified)",
     speechRecognitionLang: "zh-CN",
-    flag: "🇨🇳",
     chineseVariant: "simplified",
   },
   {
     code: "zh-TW",
     displayName: "Mandarin (Traditional)",
     speechRecognitionLang: "zh-TW",
-    flag: "🇹🇼",
     chineseVariant: "traditional",
   },
   /** Legacy code — maps to simplified; prefer zh-CN / zh-TW in pickers. */
@@ -36,24 +33,23 @@ export const LANGUAGES: readonly LanguageOption[] = [
     code: "zh",
     displayName: "Mandarin",
     speechRecognitionLang: "zh-CN",
-    flag: "🇨🇳",
     chineseVariant: "simplified",
   },
-  { code: "ko", displayName: "Korean", speechRecognitionLang: "ko-KR", flag: "🇰🇷" },
-  { code: "ja", displayName: "Japanese", speechRecognitionLang: "ja-JP", flag: "🇯🇵" },
-  { code: "hi", displayName: "Hindi", speechRecognitionLang: "hi-IN", flag: "🇮🇳" },
-  { code: "ar", displayName: "Arabic", speechRecognitionLang: "ar-SA", flag: "🇸🇦" },
-  { code: "ru", displayName: "Russian", speechRecognitionLang: "ru-RU", flag: "🇷🇺" },
-  { code: "tr", displayName: "Turkish", speechRecognitionLang: "tr-TR", flag: "🇹🇷" },
-  { code: "vi", displayName: "Vietnamese", speechRecognitionLang: "vi-VN", flag: "🇻🇳" },
-  { code: "id", displayName: "Indonesian", speechRecognitionLang: "id-ID", flag: "🇮🇩" },
-  { code: "nl", displayName: "Dutch", speechRecognitionLang: "nl-NL", flag: "🇳🇱" },
-  { code: "pl", displayName: "Polish", speechRecognitionLang: "pl-PL", flag: "🇵🇱" },
-  { code: "sv", displayName: "Swedish", speechRecognitionLang: "sv-SE", flag: "🇸🇪" },
-  { code: "el", displayName: "Greek", speechRecognitionLang: "el-GR", flag: "🇬🇷" },
-  { code: "he", displayName: "Hebrew", speechRecognitionLang: "he-IL", flag: "🇮🇱" },
-  { code: "th", displayName: "Thai", speechRecognitionLang: "th-TH", flag: "🇹🇭" },
-  { code: "uk", displayName: "Ukrainian", speechRecognitionLang: "uk-UA", flag: "🇺🇦" },
+  { code: "ko", displayName: "Korean", speechRecognitionLang: "ko-KR" },
+  { code: "ja", displayName: "Japanese", speechRecognitionLang: "ja-JP" },
+  { code: "hi", displayName: "Hindi", speechRecognitionLang: "hi-IN" },
+  { code: "ar", displayName: "Arabic", speechRecognitionLang: "ar-SA" },
+  { code: "ru", displayName: "Russian", speechRecognitionLang: "ru-RU" },
+  { code: "tr", displayName: "Turkish", speechRecognitionLang: "tr-TR" },
+  { code: "vi", displayName: "Vietnamese", speechRecognitionLang: "vi-VN" },
+  { code: "id", displayName: "Indonesian", speechRecognitionLang: "id-ID" },
+  { code: "nl", displayName: "Dutch", speechRecognitionLang: "nl-NL" },
+  { code: "pl", displayName: "Polish", speechRecognitionLang: "pl-PL" },
+  { code: "sv", displayName: "Swedish", speechRecognitionLang: "sv-SE" },
+  { code: "el", displayName: "Greek", speechRecognitionLang: "el-GR" },
+  { code: "he", displayName: "Hebrew", speechRecognitionLang: "he-IL" },
+  { code: "th", displayName: "Thai", speechRecognitionLang: "th-TH" },
+  { code: "uk", displayName: "Ukrainian", speechRecognitionLang: "uk-UA" },
 ] as const;
 
 /** Picker list for onboarding + record — excludes legacy `zh`. */
@@ -67,6 +63,33 @@ export const RECORD_LANGUAGES = SUPPORTED_LANGUAGES;
 export const SUPPORTED_LANGUAGE_CODES: readonly string[] = SUPPORTED_LANGUAGES.map(
   (l) => l.code,
 );
+
+const ABBREV: Record<string, string> = {
+  en: "EN",
+  es: "ES",
+  fr: "FR",
+  de: "DE",
+  it: "IT",
+  pt: "PT",
+  "zh-CN": "ZH",
+  "zh-TW": "ZH",
+  zh: "ZH",
+  ko: "KO",
+  ja: "JA",
+  hi: "HI",
+  ar: "AR",
+  ru: "RU",
+  tr: "TR",
+  vi: "VI",
+  id: "ID",
+  nl: "NL",
+  pl: "PL",
+  sv: "SV",
+  el: "EL",
+  he: "HE",
+  th: "TH",
+  uk: "UK",
+};
 
 export function normalizeLangCode(code: string | undefined): string {
   const raw = (code ?? "en").trim().toLowerCase().replace(/_/g, "-");
@@ -95,9 +118,15 @@ export function langName(code: string): string {
   return LANGUAGES.find((l) => l.code === norm)?.displayName ?? code;
 }
 
-export function langFlag(code: string): string {
+/** Two-letter (or short) badge label for a language — no flag emojis. */
+export function langAbbrev(code: string): string {
   const norm = normalizeLangCode(code);
-  return LANGUAGES.find((l) => l.code === norm)?.flag ?? "🌍";
+  return ABBREV[norm] ?? norm.slice(0, 2).toUpperCase();
+}
+
+/** @deprecated Use langAbbrev — returns abbrev, not an emoji flag. */
+export function langFlag(code: string): string {
+  return langAbbrev(code);
 }
 
 export function getSpeechRecognitionLang(code: string): string {

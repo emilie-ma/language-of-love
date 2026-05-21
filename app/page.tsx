@@ -3,6 +3,14 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import AppShell from "./components/AppShell";
+import {
+  AppIcon,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  Sprout,
+} from "./components/AppIcons";
 import LangGrid from "./components/LangGrid";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
 import { inviteUrl, saveCoupleLocal } from "@/lib/couple-client";
@@ -13,7 +21,7 @@ function isValidEmail(email: string): boolean {
 
 type Mode = "choose" | "form" | "invite";
 type FormKind = "start" | "join";
-type StarterStep = "profile" | "teach" | "learn" | "partner";
+type StarterStep = "profile" | "languages" | "partner";
 type JoinStep = "details";
 type FormStep = StarterStep | JoinStep;
 
@@ -44,7 +52,7 @@ function parseInviteLinkInput(input: string): {
   }
 }
 
-function ProgressDots({
+function OnboardingProgress({
   total,
   current,
 }: {
@@ -52,14 +60,41 @@ function ProgressDots({
   current: number;
 }) {
   return (
-    <div className="progress-dots" aria-hidden>
+    <div
+      className="onboarding-progress"
+      role="progressbar"
+      aria-valuenow={current + 1}
+      aria-valuemin={1}
+      aria-valuemax={total}
+      aria-label={`Step ${current + 1} of ${total}`}
+    >
       {Array.from({ length: total }).map((_, i) => (
         <span
           key={i}
-          className={`progress-dot ${i <= current ? "filled" : ""}`}
+          className={`onboarding-progress-segment ${i <= current ? "filled" : ""}`}
         />
       ))}
     </div>
+  );
+}
+
+function OnboardingStepHeader({
+  step,
+  total,
+  title,
+}: {
+  step: number;
+  total: number;
+  title: string;
+}) {
+  return (
+    <header className="onboarding-header">
+      <div className="onboarding-step-num" aria-hidden>
+        {step}
+      </div>
+      <OnboardingProgress total={total} current={step - 1} />
+      <h1 className="onboarding-title">{title}</h1>
+    </header>
   );
 }
 
@@ -220,32 +255,28 @@ function OnboardingInner() {
   if (mode === "choose") {
     return (
       <AppShell hideNav>
-        <div className="onboarding page-pad">
-          <h1>
-            Learn <em>together</em> 💞
-          </h1>
-          <p>
-            One of you starts — the other joins with a code. Record bite-sized
-            video lessons for each other.
-          </p>
-          <div className="choice-grid">
+        <div className="onboarding onboarding-choose page-pad">
+          <p className="onboarding-eyebrow">Language of Love</p>
+          <div className="choice-grid-onboarding">
             <button
               type="button"
-              className="choice-card selected"
+              className="choice-card-onboarding"
               onClick={() => startKind("start")}
             >
-              <span className="emoji">🌱</span>
+              <span className="choice-icon-wrap" aria-hidden>
+                <AppIcon icon={Sprout} size={22} className="app-icon-accent" />
+              </span>
               <h3>Starting</h3>
-              <p>I&apos;m setting up our couple space</p>
             </button>
             <button
               type="button"
-              className="choice-card"
+              className="choice-card-onboarding"
               onClick={() => startKind("join")}
             >
-              <span className="emoji">🔗</span>
+              <span className="choice-icon-wrap" aria-hidden>
+                <AppIcon icon={Link2} size={22} className="app-icon-accent" />
+              </span>
               <h3>Joining</h3>
-              <p>I have an invite code</p>
             </button>
           </div>
         </div>
@@ -266,6 +297,11 @@ function OnboardingInner() {
     return (
       <AppShell hideNav>
         <div className="onboarding page-pad invite-minimal">
+          <div className="onboarding-done">
+            <AppIcon icon={Check} size={32} className="app-icon-accent" />
+            <h1 className="onboarding-title">Done</h1>
+          </div>
+
           {emailStatus === "sent" && (
             <p className="invite-email-status success subtle">
               Invite sent to {partnerEmail.trim()}
@@ -289,7 +325,7 @@ function OnboardingInner() {
             className="onboarding-btn invite-copy-btn"
             onClick={handleCopyCode}
           >
-            {copiedCode ? "Copied!" : "Copy code"}
+            {copiedCode ? "Copied" : "Copy code"}
           </button>
 
           <button
@@ -297,7 +333,10 @@ function OnboardingInner() {
             className="invite-secondary-link"
             onClick={() => router.push("/record")}
           >
-            Record their first lesson →
+            <span className="icon-btn">
+              Record their first lesson
+              <AppIcon icon={ChevronRight} size={14} />
+            </span>
           </button>
 
           <button
@@ -313,25 +352,21 @@ function OnboardingInner() {
   }
 
   const isJoin = kind === "join";
-  const totalSteps = isJoin ? 1 : 4;
-  const currentStep = isJoin
-    ? 0
+  const totalSteps = isJoin ? 1 : 3;
+  const stepNumber = isJoin
+    ? 1
     : formStep === "profile"
-      ? 0
-      : formStep === "teach"
-        ? 1
-        : formStep === "learn"
-          ? 2
-          : 3;
-  const title = isJoin ? (
-    <>
-      Join your <em>partner</em>
-    </>
-  ) : (
-    <>
-      Start <em>together</em>
-    </>
-  );
+      ? 1
+      : formStep === "languages"
+        ? 2
+        : 3;
+  const stepTitle = isJoin
+    ? "Join"
+    : formStep === "profile"
+      ? "Your details"
+      : formStep === "languages"
+        ? "Languages"
+        : "Invite your partner";
 
   const normalizedInvite = inviteCode.trim().toUpperCase();
   const myEmailValid = isValidEmail(starterEmail);
@@ -339,10 +374,8 @@ function OnboardingInner() {
   const canJoin =
     name.trim().length > 0 &&
     (normalizedInvite.length === 6 || Boolean(inviteToken.trim()));
-  const canAdvanceProfile =
-    name.trim().length > 0 && myEmailValid;
-  const canAdvanceTeach = Boolean(speaks);
-  const canAdvanceLearn = Boolean(learning);
+  const canAdvanceProfile = name.trim().length > 0 && myEmailValid;
+  const canAdvanceLanguages = Boolean(speaks) && Boolean(learning);
   const canCreate =
     !loading &&
     name.trim().length > 0 &&
@@ -357,178 +390,168 @@ function OnboardingInner() {
     if (parsed.token) setInviteToken(parsed.token);
   };
 
+  const goBack = () => {
+    if (isJoin) {
+      setMode("choose");
+      return;
+    }
+    if (formStep === "partner") setFormStep("languages");
+    else if (formStep === "languages") setFormStep("profile");
+    else setMode("choose");
+  };
+
   return (
     <AppShell hideNav>
       <div className="onboarding page-pad">
-        <button
-          type="button"
-          className="back-link"
-          onClick={() => {
-            if (isJoin) {
-              setMode("choose");
-              return;
-            }
-            if (formStep === "partner") setFormStep("learn");
-            else if (formStep === "learn") setFormStep("teach");
-            else if (formStep === "teach") setFormStep("profile");
-            else setMode("choose");
-          }}
-        >
-          ← Back
+        <button type="button" className="back-link" onClick={goBack}>
+          <span className="icon-btn">
+            <AppIcon icon={ChevronLeft} size={16} />
+            Back
+          </span>
         </button>
-        <ProgressDots total={totalSteps} current={currentStep} />
-        <h1>{title}</h1>
-        <p>
-          {isJoin
-            ? presetToken
-              ? "You're joining from an invite link."
-              : "Open the full invite link from your partner if you have it — or enter the 6-character code."
-            : "Tell us about you — your partner can join next."}
-        </p>
+
+        <OnboardingStepHeader
+          step={stepNumber}
+          total={totalSteps}
+          title={stepTitle}
+        />
 
         {isJoin && formStep === "details" && (
           <>
-            <input
-              className="text-input-field"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-            />
-            <input
-              className="text-input-field"
-              style={{ marginTop: 12 }}
-              placeholder="Invite code (6 characters)"
-              value={inviteCode}
-              maxLength={6}
-              autoCapitalize="characters"
-              spellCheck={false}
-              onChange={(e) =>
-                setInviteCode(e.target.value.trim().toUpperCase())
-              }
-            />
-            <input
-              className="text-input-field"
-              style={{ marginTop: 12 }}
-              placeholder="Or paste full invite link (optional)"
-              value={inviteLinkPaste}
-              onChange={(e) => setInviteLinkPaste(e.target.value)}
-              onBlur={applyInviteLinkPaste}
-            />
-            <p className="invite-code-hint" style={{ marginTop: 8 }}>
-              Your languages are set from your partner&apos;s profile — no need
-              to pick them here.
+            <div className="onboarding-field-group">
+              <input
+                className="text-input-field"
+                placeholder="Your name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+              />
+              <input
+                className="text-input-field"
+                placeholder="Invite code"
+                value={inviteCode}
+                maxLength={6}
+                autoCapitalize="characters"
+                spellCheck={false}
+                onChange={(e) =>
+                  setInviteCode(e.target.value.trim().toUpperCase())
+                }
+              />
+              <input
+                className="text-input-field"
+                placeholder="Invite link (optional)"
+                value={inviteLinkPaste}
+                onChange={(e) => setInviteLinkPaste(e.target.value)}
+                onBlur={applyInviteLinkPaste}
+              />
+            </div>
+            <p className="onboarding-hint">
+              Languages are set from your partner&apos;s profile.
             </p>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
               className="onboarding-btn"
-              style={{ marginTop: 16 }}
               disabled={!canJoin || loading}
               onClick={() => {
                 applyInviteLinkPaste();
                 void joinCouple();
               }}
             >
-              {loading ? "Joining…" : "Join couple →"}
+              <span className="icon-btn">
+                {loading ? "Joining…" : "Join"}
+                {!loading && <AppIcon icon={ChevronRight} size={14} />}
+              </span>
             </button>
           </>
         )}
 
         {!isJoin && formStep === "profile" && (
           <>
-            <input
-              className="text-input-field"
-              placeholder="Your name"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              autoFocus
-            />
-            <input
-              className="text-input-field"
-              style={{ marginTop: 12 }}
-              placeholder="Your email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              value={starterEmail}
-              onChange={(e) => setStarterEmail(e.target.value)}
-            />
+            <div className="onboarding-field-group">
+              <input
+                className="text-input-field"
+                placeholder="Your name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                autoFocus
+              />
+              <input
+                className="text-input-field"
+                placeholder="Your email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={starterEmail}
+                onChange={(e) => setStarterEmail(e.target.value)}
+              />
+            </div>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
               className="onboarding-btn"
-              style={{ marginTop: 16 }}
               disabled={!canAdvanceProfile}
-              onClick={() => setFormStep("teach")}
+              onClick={() => setFormStep("languages")}
             >
-              Next →
+              <span className="icon-btn">
+                Continue
+                <AppIcon icon={ChevronRight} size={14} />
+              </span>
             </button>
           </>
         )}
 
-        {!isJoin && formStep === "teach" && (
+        {!isJoin && formStep === "languages" && (
           <>
-            <div className="section-label" style={{ marginTop: 12 }}>
-              Language I teach my partner
+            <div className="onboarding-lang-block">
+              <div className="section-label">I teach my partner</div>
+              <LangGrid value={speaks} onChange={setSpeaks} />
             </div>
-            <LangGrid value={speaks} onChange={setSpeaks} />
+            <div className="onboarding-lang-block">
+              <div className="section-label">I want to learn</div>
+              <LangGrid
+                value={learning}
+                onChange={setLearning}
+                exclude={[speaks]}
+              />
+            </div>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
               className="onboarding-btn"
-              style={{ marginTop: 16 }}
-              disabled={!canAdvanceTeach}
-              onClick={() => setFormStep("learn")}
-            >
-              Next →
-            </button>
-          </>
-        )}
-
-        {!isJoin && formStep === "learn" && (
-          <>
-            <div className="section-label" style={{ marginTop: 12 }}>
-              Language I want to learn from my partner
-            </div>
-            <LangGrid
-              value={learning}
-              onChange={setLearning}
-              exclude={[speaks]}
-            />
-            {error && <p className="form-error">{error}</p>}
-            <button
-              type="button"
-              className="onboarding-btn"
-              style={{ marginTop: 16 }}
-              disabled={!canAdvanceLearn}
+              disabled={!canAdvanceLanguages}
               onClick={() => setFormStep("partner")}
             >
-              Next →
+              <span className="icon-btn">
+                Continue
+                <AppIcon icon={ChevronRight} size={14} />
+              </span>
             </button>
           </>
         )}
 
         {!isJoin && formStep === "partner" && (
           <>
-            <input
-              className="text-input-field"
-              placeholder="Partner's email"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              value={partnerEmail}
-              onChange={(e) => setPartnerEmail(e.target.value)}
-            />
+            <div className="onboarding-field-group">
+              <input
+                className="text-input-field"
+                placeholder="Partner's email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                value={partnerEmail}
+                onChange={(e) => setPartnerEmail(e.target.value)}
+                autoFocus
+              />
+            </div>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
               className="onboarding-btn"
-              style={{ marginTop: 16 }}
               disabled={!canCreate}
               onClick={createCouple}
             >
-              {loading ? "Creating…" : "Create & send invite →"}
+              {loading ? "Creating…" : "Create couple"}
             </button>
           </>
         )}

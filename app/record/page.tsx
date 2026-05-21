@@ -21,6 +21,18 @@ import {
 } from "react";
 import CoupleGuard from "../components/CoupleGuard";
 import {
+  AppIcon,
+  Check,
+  ChevronLeft,
+  Copy,
+  Dices,
+  LanguageBadge,
+  Play,
+  RefreshCw,
+  RotateCcw,
+  X,
+} from "../components/AppIcons";
+import {
   type RecordedPayload,
   type RecordingSegment,
   useCameraRecording,
@@ -205,7 +217,7 @@ function RecordContent() {
         setCueFadeKey((k) => k + 1);
       }
     } catch {
-      setCuesError("Couldn't load phrases — tap ↻ to retry.");
+      setCuesError("Couldn't load phrases — tap refresh to retry.");
     } finally {
       setQueueLoading(false);
     }
@@ -582,7 +594,7 @@ function RecordContent() {
           aria-label="Back"
           onClick={() => router.back()}
         >
-          ‹
+          <AppIcon icon={ChevronLeft} size={22} className="app-icon" />
         </button>
         <div className="cam-title">
           <span className="cam-title-main">
@@ -609,7 +621,11 @@ function RecordContent() {
             title={inviteCopied ? "Copied!" : "Copy invite link"}
             aria-label="Copy invite link"
           >
-            {inviteCopied ? "✓" : "⧉"}
+            {inviteCopied ? (
+              <AppIcon icon={Check} size={14} className="app-icon-accent" />
+            ) : (
+              <AppIcon icon={Copy} size={14} className="app-icon-muted" />
+            )}
           </button>
         </div>
       )}
@@ -684,7 +700,7 @@ function RecordContent() {
             </div>
           ) : isPlaceholder ? (
             <div className="cam-cue-bare-main">
-              Phrase {phraseNumber} of {LESSON_PHRASE_COUNT} — tap ↻ if
+              Phrase {phraseNumber} of {LESSON_PHRASE_COUNT} — tap refresh if
               stuck
             </div>
           ) : displayCue ? (
@@ -706,7 +722,7 @@ function RecordContent() {
                     aria-label="New phrase"
                     title="New phrase"
                   >
-                    ↻
+                    <AppIcon icon={RefreshCw} size={16} className="app-icon-muted" />
                   </button>
                 )}
               </div>
@@ -743,7 +759,7 @@ function RecordContent() {
             aria-label="Ideas"
             title="Ideas"
           >
-            <span aria-hidden>🎲</span>
+            <AppIcon icon={Dices} size={18} className="app-icon-muted" />
           </button>
         </div>
       )}
@@ -772,7 +788,7 @@ function RecordContent() {
                 aria-label="Redo this clip"
                 title="Redo"
               >
-                <span aria-hidden>✕</span>
+                <AppIcon icon={X} size={20} className="app-icon" />
               </button>
               <div className="cam-confirm-label">Keep this one?</div>
               <button
@@ -782,7 +798,7 @@ function RecordContent() {
                 aria-label="Keep this clip"
                 title="Keep"
               >
-                <span aria-hidden>✓</span>
+                <AppIcon icon={Check} size={20} className="app-icon-accent" />
               </button>
             </div>
           )}
@@ -798,7 +814,10 @@ function RecordContent() {
                   }
                 }}
               >
-                ↺ Redo last
+                <span className="icon-btn">
+                  <AppIcon icon={RotateCcw} size={14} className="app-icon-muted" />
+                  Redo last
+                </span>
               </button>
               <button
                 type="button"
@@ -908,7 +927,7 @@ function RecordContent() {
                 onClick={() => setInspoOpen(false)}
                 aria-label="Close"
               >
-                ✕
+                <AppIcon icon={X} size={18} className="app-icon-muted" />
               </button>
             </div>
             <div className="cam-sheet-tabs">
@@ -936,7 +955,11 @@ function RecordContent() {
                   onClick={handleSurpriseMe}
                 >
                   Surprise me
-                  <span aria-hidden className="seed-surprise-arrow">↻</span>
+                  <AppIcon
+                    icon={RefreshCw}
+                    size={14}
+                    className="seed-surprise-arrow app-icon-muted"
+                  />
                 </button>
                 <ul className="seed-list">
                   {INSPO_SEEDS.map((seed, i) => (
@@ -1004,7 +1027,7 @@ function RecordContent() {
                 onClick={() => setLangSheetOpen(false)}
                 aria-label="Close"
               >
-                ✕
+                <AppIcon icon={X} size={18} className="app-icon-muted" />
               </button>
             </div>
             <p className="lang-help lang-help-top">
@@ -1035,7 +1058,7 @@ function RecordContent() {
                     setLangSheetOpen(false);
                   }}
                 >
-                  <span aria-hidden>{lang.flag}</span>
+                  <LanguageBadge code={lang.code} />
                   {lang.displayName}
                 </button>
               ))}
@@ -1199,7 +1222,7 @@ function SegmentReview({
           aria-label="Close"
           onClick={onClose}
         >
-          ✕
+          <AppIcon icon={X} size={20} className="app-icon" />
         </button>
         <div className="story-review-title">
           Phrase {idx + 1} of {LESSON_PHRASE_COUNT}
@@ -1210,7 +1233,10 @@ function SegmentReview({
           onClick={() => onRedoSegment(current.id)}
           aria-label="Redo this one"
         >
-          ↻ Redo this
+          <span className="icon-btn">
+            <AppIcon icon={RefreshCw} size={14} className="app-icon-muted" />
+            Redo this
+          </span>
         </button>
       </div>
 
@@ -1225,7 +1251,11 @@ function SegmentReview({
         />
         <div className="story-tap-zone left" onClick={(e) => { e.stopPropagation(); onTap("left"); }} aria-hidden />
         <div className="story-tap-zone right" onClick={(e) => { e.stopPropagation(); onTap("right"); }} aria-hidden />
-        {!playing && <div className="story-paused-overlay" aria-hidden>▶</div>}
+        {!playing && (
+          <div className="story-paused-overlay" aria-hidden>
+            <AppIcon icon={Play} size={32} className="app-icon" />
+          </div>
+        )}
       </div>
 
       <div className="story-review-bottom">

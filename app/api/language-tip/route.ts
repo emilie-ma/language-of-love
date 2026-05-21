@@ -5,7 +5,7 @@ export async function POST(request: Request) {
   if (!apiKey) {
     return NextResponse.json(
       {
-        text: "Try responding with a question about their language or culture! It keeps the conversation flowing 💬",
+        text: "Try responding with a question about their language or culture! It keeps the conversation flowing.",
       },
       { status: 200 },
     );
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
         messages: [
           {
             role: "user",
-            content: `You are a warm language learning assistant in a conversation app like a language exchange chat. The user is chatting with ${profileName} who speaks ${speaks.join(" and ")} and is learning ${learning.join(" and ")}. The last message from ${profileName} was: "${lastMessage || "Hello!"}". Give a helpful, warm suggestion: 1) What did they say/mean? 2) A natural way to reply in English that continues conversation AND practices the target language. Keep it short, friendly, 2-3 sentences max. Use emojis sparingly.`,
+            content: `You are a warm language learning assistant in a conversation app like a language exchange chat. The user is chatting with ${profileName} who speaks ${speaks.join(" and ")} and is learning ${learning.join(" and ")}. The last message from ${profileName} was: "${lastMessage || "Hello!"}". Give a helpful, warm suggestion: 1) What did they say/mean? 2) A natural way to reply in English that continues conversation AND practices the target language. Keep it short, friendly, 2-3 sentences max. Do not use emojis.`,
           },
         ],
       }),
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const data = await res.json();
     const text =
       data.content?.[0]?.text ||
-      "Try asking them about their day in their language! 🌟";
+      "Try asking them about their day in their language!";
 
     return NextResponse.json({ text });
   } catch {

@@ -9,7 +9,7 @@ interface Body {
 
 function fallback(phrases: string[]): string[] {
   // No AI key — return placeholders that nudge the partner to ask their S/O.
-  return phrases.map(() => "(ask your partner for the translation 💌)");
+  return phrases.map(() => "(ask your partner for the translation)");
 }
 
 export async function POST(request: Request) {

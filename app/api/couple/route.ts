@@ -22,7 +22,7 @@ import { normalizeLangCode } from "@/lib/languages";
 import { inferPartnerLanguages } from "@/lib/onboarding-inference";
 import { buildStarterLesson } from "@/lib/starter-script";
 
-const STARTER_AUTHOR = "Language of Love 💌";
+const STARTER_AUTHOR = "Language of Love";
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());

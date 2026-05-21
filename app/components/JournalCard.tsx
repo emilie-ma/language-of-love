@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { AppIcon, Check, Heart, Play } from "./AppIcons";
 import {
   formatDiaryTime,
   lessonExcerpt,
@@ -57,7 +58,7 @@ export function JournalCard({
       Boolean(lesson.practicedAt) ||
       progress >= (lesson.phrases?.length ?? lesson.script?.length ?? 1);
     if (done) {
-      statusLabel = "Practiced ✓";
+      statusLabel = "Practiced";
       statusKind = "practiced";
     } else if (progress > 0 || (lesson.practiceProgress ?? 0) > 0) {
       statusLabel = "Continue practice";
@@ -93,12 +94,12 @@ export function JournalCard({
               aria-hidden
             />
             <span className="thumb-play" aria-hidden>
-              ▶
+              <AppIcon icon={Play} size={12} className="app-icon" />
             </span>
           </div>
         ) : (
           <div className="journal-thumb journal-thumb-inline placeholder" aria-hidden>
-            <span>💌</span>
+            <AppIcon icon={Heart} size={18} className="app-icon-muted" />
           </div>
         )}
       </div>
@@ -118,7 +119,12 @@ export function JournalCard({
           <span className="journal-soft-tag">{phraseTag}</span>
         ) : null}
         <span className={`journal-practice-dot ${statusKind}`} aria-hidden />
-        <span className={`journal-status-line ${statusKind}`}>{statusLabel}</span>
+        <span className={`journal-status-line ${statusKind}`}>
+          {statusKind === "practiced" && (
+            <AppIcon icon={Check} size={12} className="app-icon-accent" />
+          )}{" "}
+          {statusLabel}
+        </span>
       </div>
     </Link>
   );

@@ -458,7 +458,7 @@ export function useCameraRecording(
     (language: string) => {
       if (!mediaRef.current) return;
       if (pendingSegment) {
-        flashToast("Confirm the last clip first (✓ or ✕)", 1800);
+        flashToast("Confirm the last clip first (Keep or Redo)", 1800);
         return;
       }
       if (segments.length >= targetSegments) {

@@ -25,3 +25,42 @@ body {
   color: var(--apple-text);
   -webkit-font-smoothing: antialiased;
 }
+
+.app-icon {
+  flex-shrink: 0;
+  color: currentColor;
+}
+
+.app-icon-muted {
+  color: var(--apple-text-secondary, #86868b);
+}
+
+.app-icon-accent {
+  color: var(--apple-accent, #007aff);
+}
+
+.lang-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  padding: 0 0.35rem;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1.4;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--apple-text-secondary, #86868b);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.icon-btn svg {
+  flex-shrink: 0;
+}

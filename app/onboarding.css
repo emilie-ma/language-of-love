@@ -1,0 +1,209 @@
+/* Apple-style onboarding — step numerals + segmented progress */
+
+.onboarding {
+  max-width: 400px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 32px 24px 100px;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+
+.onboarding-choose {
+  padding-top: 48px;
+}
+
+.onboarding-eyebrow {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  color: var(--apple-text-secondary, #86868b);
+  margin: 0 0 28px;
+  text-align: center;
+}
+
+.onboarding-header {
+  margin: 8px 0 28px;
+}
+
+.onboarding-step-num {
+  font-size: 48px;
+  font-weight: 300;
+  line-height: 1;
+  color: var(--apple-text-secondary, #86868b);
+  margin: 0 0 16px;
+  font-variant-numeric: tabular-nums;
+}
+
+.onboarding-progress {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 20px;
+}
+
+.onboarding-progress-segment {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--apple-border, #d2d2d7);
+  transition: background 0.2s ease;
+}
+
+.onboarding-progress-segment.filled {
+  background: var(--apple-accent, #007aff);
+}
+
+.onboarding-title {
+  font-family: inherit;
+  font-style: normal;
+  font-weight: 600;
+  font-size: 28px;
+  line-height: 1.2;
+  color: var(--apple-text, #1d1d1f);
+  margin: 0;
+}
+
+.onboarding-subtitle {
+  font-size: 15px;
+  color: var(--apple-text-secondary, #86868b);
+  margin: 10px 0 0;
+  line-height: 1.5;
+}
+
+.onboarding-field-group {
+  margin-top: 8px;
+}
+
+.onboarding-field-group .text-input-field {
+  margin-top: 12px;
+}
+
+.onboarding-field-group .text-input-field:first-child {
+  margin-top: 0;
+}
+
+.onboarding-lang-block {
+  margin-top: 20px;
+}
+
+.onboarding-lang-block:first-of-type {
+  margin-top: 8px;
+}
+
+.onboarding-lang-block .section-label {
+  margin-bottom: 10px;
+}
+
+.onboarding-hint {
+  font-size: 13px;
+  color: var(--apple-text-secondary, #86868b);
+  margin: 10px 0 0;
+  line-height: 1.45;
+}
+
+.onboarding-btn {
+  margin-top: 24px;
+  width: 100%;
+  min-height: 50px;
+  padding: 14px 20px;
+  border-radius: 12px;
+  background: var(--apple-accent, #007aff);
+  color: #fff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  transition: opacity 0.2s;
+  box-shadow: none;
+}
+
+.onboarding-btn:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.onboarding-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.back-link {
+  background: none;
+  border: none;
+  color: var(--apple-text-secondary, #86868b);
+  font-family: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  margin-bottom: 8px;
+  padding: 0;
+  align-self: flex-start;
+}
+
+.choice-grid-onboarding {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 0;
+}
+
+.choice-card-onboarding {
+  width: 100%;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--apple-border, #d2d2d7);
+  background: #fff;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.choice-card-onboarding:hover {
+  border-color: var(--apple-accent, #007aff);
+}
+
+.choice-card-onboarding h3 {
+  font-size: 17px;
+  font-weight: 600;
+  margin: 0;
+  color: var(--apple-text, #1d1d1f);
+}
+
+.choice-icon-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.onboarding-done {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.onboarding-done .onboarding-title {
+  text-align: center;
+}
+
+.invite-minimal.onboarding {
+  justify-content: center;
+  text-align: center;
+  padding-top: 72px;
+}
+
+.form-error {
+  color: #ff3b30;
+  font-size: 13px;
+  margin: 12px 0 0;
+  padding: 0;
+}

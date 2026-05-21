@@ -99,7 +99,7 @@ export function buildStarterLesson(opts: {
   const native = pick(starterLearning);
 
   const script = [
-    `${starterName} kicked off your Language of Love space — welcome 💌`,
+    `${starterName} kicked off your Language of Love space — welcome`,
     `In ${langName(starterSpeaks)}: ${teach.hello}.`,
     teach.love,
     teach.learn,

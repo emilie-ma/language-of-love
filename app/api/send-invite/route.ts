@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     `Open your invite link to join:`,
     link,
     "",
-    "See you there 💌",
+    "See you there",
   ].join("\n");
 
   const html = `

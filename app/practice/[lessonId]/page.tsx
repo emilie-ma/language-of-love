@@ -12,6 +12,13 @@ import {
 } from "react";
 import AppShell from "../../components/AppShell";
 import CoupleGuard from "../../components/CoupleGuard";
+import {
+  AppIcon,
+  Check,
+  ChevronLeft,
+  RefreshCw,
+  X,
+} from "../../components/AppIcons";
 import "./practice.css";
 import {
   convertHanzi,
@@ -517,7 +524,7 @@ function PracticeContent() {
             className="cta-primary"
             style={{ display: "block", marginTop: 20 }}
           >
-            Send a reply lesson 💌
+            Send a reply lesson
           </Link>
           <Link
             href="/lessons"
@@ -536,7 +543,7 @@ function PracticeContent() {
       <AppShell>
         <div className="page page-pad practice-header">
           <h1>
-            Lesson <em>complete!</em> 🎉
+            Lesson <em>complete!</em>
           </h1>
           <p>
             You practiced {drills.length} phrase{drills.length === 1 ? "" : "s"}{" "}
@@ -575,7 +582,7 @@ function PracticeContent() {
             className="cta-primary"
             style={{ display: "block", marginTop: 20 }}
           >
-            Send a reply lesson 💌
+            Send a reply lesson
           </Link>
           <Link
             href="/lessons"
@@ -598,7 +605,7 @@ function PracticeContent() {
           onClick={() => router.back()}
           aria-label="Back"
         >
-          ‹
+          <AppIcon icon={ChevronLeft} size={22} className="app-icon" />
         </button>
         <div className="prac-topbar-title">Practice</div>
         <span aria-hidden className="prac-icon-btn ghost" />
@@ -649,7 +656,7 @@ function PracticeContent() {
             </span>
             {viewVariant === "simplified" && (
               <span className="prac-variant-check" aria-hidden>
-                ✓
+                <AppIcon icon={Check} size={16} className="app-icon-accent" />
               </span>
             )}
           </button>
@@ -671,7 +678,7 @@ function PracticeContent() {
             </span>
             {viewVariant === "traditional" && (
               <span className="prac-variant-check" aria-hidden>
-                ✓
+                <AppIcon icon={Check} size={16} className="app-icon-accent" />
               </span>
             )}
           </button>
@@ -742,7 +749,10 @@ function SentPreview({
     <AppShell>
       <div className="page page-pad practice-header sent-preview">
         <button type="button" className="prac-icon-btn" onClick={onBack}>
-          ‹ Back
+          <span className="icon-btn">
+            <AppIcon icon={ChevronLeft} size={18} className="app-icon" />
+            Back
+          </span>
         </button>
         <h1>
           Your <em>lesson</em>
@@ -1178,7 +1188,7 @@ function PracticeView(props: PracticeViewProps) {
               <div className="prac-prompt">Type what you heard</div>
               <p className="drill-note">
                 {audioAvailable
-                  ? "Tap ↻ Replay on the video to hear it again."
+                  ? "Tap Replay on the video to hear it again."
                   : "No audio slice — type it as you remember."}
               </p>
               <textarea
@@ -1225,7 +1235,14 @@ function PracticeView(props: PracticeViewProps) {
         ) : (
           <>
             <div className="prac-footer-msg">
-              {feedback === "correct" ? "✓ " : "✗ "} {feedbackMsg}
+              <span className="icon-btn">
+                {feedback === "correct" ? (
+                  <AppIcon icon={Check} size={16} className="app-icon-accent" />
+                ) : (
+                  <AppIcon icon={X} size={16} className="app-icon" />
+                )}{" "}
+                {feedbackMsg}
+              </span>
             </div>
             <button
               type="button"
@@ -1364,7 +1381,10 @@ function MiniPlayer({
         onClick={play}
         aria-label="Replay phrase"
       >
-        ↻ Replay
+        <span className="icon-btn">
+          <AppIcon icon={RefreshCw} size={14} className="app-icon-muted" />
+          Replay
+        </span>
       </button>
     </div>
   );

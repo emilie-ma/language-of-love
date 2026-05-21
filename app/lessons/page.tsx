@@ -66,7 +66,7 @@ function LessonsContent() {
         searchParams.get("partner") ??
         partner?.name ??
         "your partner";
-      setSentToast(`Your lesson is with ${name} 💌`);
+      setSentToast(`Your lesson is with ${name}`);
       const t = window.setTimeout(() => setSentToast(null), 4000);
       return () => window.clearTimeout(t);
     }

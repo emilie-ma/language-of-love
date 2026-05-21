@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Language of Love — Learn Together",
+  title: "Language of Love",
   description:
     "Couples record bite-sized language lessons for each other and practice with personalized drills.",
 };

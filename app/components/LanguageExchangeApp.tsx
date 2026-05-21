@@ -3,34 +3,54 @@
 
 import "../language-exchange.css";
 import { useState, useEffect, useRef } from "react";
+import {
+  AppIcon,
+  Bell,
+  ChevronRight,
+  Globe,
+  Heart,
+  HelpCircle,
+  Languages,
+  Lock,
+  MapPin,
+  MessageCircle,
+  Sparkles,
+  Users,
+} from "./AppIcons";
+import { LanguageBadge } from "./AppIcons";
+import { langAbbrev } from "@/lib/languages";
 
 const LANGUAGES = [
-  { code: "es", name: "Spanish", flag: "🇪🇸", color: "#E8705A" },
-  { code: "fr", name: "French", flag: "🇫🇷", color: "#5A8AE8" },
-  { code: "ja", name: "Japanese", flag: "🇯🇵", color: "#E85A8A" },
-  { code: "ko", name: "Korean", flag: "🇰🇷", color: "#8A5AE8" },
-  { code: "pt", name: "Portuguese", flag: "🇧🇷", color: "#5AE88A" },
-  { code: "zh", name: "Mandarin", flag: "🇨🇳", color: "#E8B45A" },
-  { code: "de", name: "German", flag: "🇩🇪", color: "#5AE8D4" },
-  { code: "it", name: "Italian", flag: "🇮🇹", color: "#A5E85A" },
-  { code: "ar", name: "Arabic", flag: "🇸🇦", color: "#E8835A" },
-  { code: "hi", name: "Hindi", flag: "🇮🇳", color: "#E8C45A" },
-  { code: "ru", name: "Russian", flag: "🇷🇺", color: "#5A9EE8" },
-  { code: "en", name: "English", flag: "🇬🇧", color: "#7A5AE8" },
+  { code: "es", name: "Spanish", color: "#E8705A" },
+  { code: "fr", name: "French", color: "#5A8AE8" },
+  { code: "ja", name: "Japanese", color: "#E85A8A" },
+  { code: "ko", name: "Korean", color: "#8A5AE8" },
+  { code: "pt", name: "Portuguese", color: "#5AE88A" },
+  { code: "zh", name: "Mandarin", color: "#E8B45A" },
+  { code: "de", name: "German", color: "#5AE8D4" },
+  { code: "it", name: "Italian", color: "#A5E85A" },
+  { code: "ar", name: "Arabic", color: "#E8835A" },
+  { code: "hi", name: "Hindi", color: "#E8C45A" },
+  { code: "ru", name: "Russian", color: "#5A9EE8" },
+  { code: "en", name: "English", color: "#7A5AE8" },
 ];
+
+function profileInitial(name: string): string {
+  return name.trim()[0]?.toUpperCase() ?? "?";
+}
 
 const MOCK_PROFILES = [
   {
     id: 1, name: "Yuna", age: 26, city: "Seoul",
-    avatar: "🌸", bg: "#FFE4EC",
+    bg: "#FFE4EC",
     speaks: ["ko"], learning: ["en", "fr"],
-    bio: "Coffee addict ☕ I'll teach you K-pop slang if you help me with French pronunciation!",
+    bio: "Coffee addict — I'll teach you K-pop slang if you help me with French pronunciation!",
     interests: ["music", "baking", "hiking"],
     online: true,
   },
   {
     id: 2, name: "Marco", age: 29, city: "Milan",
-    avatar: "🌿", bg: "#E4F5E4",
+    bg: "#E4F5E4",
     speaks: ["it", "fr"], learning: ["en", "ja"],
     bio: "Architect by day, language nerd by night. Let's swap idioms over virtual espresso.",
     interests: ["design", "cooking", "travel"],
@@ -38,7 +58,7 @@ const MOCK_PROFILES = [
   },
   {
     id: 3, name: "Amara & Kai", age: null, city: "London",
-    avatar: "💞", bg: "#F0E4FF",
+    bg: "#F0E4FF",
     speaks: ["fr", "en"], learning: ["ja", "ko"],
     couple: true,
     bio: "We're a bilingual couple (French/English) learning East Asian languages together. Mixed-language household looking for language friends!",
@@ -47,7 +67,7 @@ const MOCK_PROFILES = [
   },
   {
     id: 4, name: "Sofía", age: 24, city: "Buenos Aires",
-    avatar: "🌻", bg: "#FFF4E4",
+    bg: "#FFF4E4",
     speaks: ["es", "pt"], learning: ["de", "en"],
     bio: "Med student surviving on mate and dreams. Will trade perfect Buenos Aires accent for help with German grammar.",
     interests: ["medicine", "dance", "books"],
@@ -55,7 +75,7 @@ const MOCK_PROFILES = [
   },
   {
     id: 5, name: "Tariq", age: 31, city: "Dubai",
-    avatar: "🌙", bg: "#E4F0FF",
+    bg: "#E4F0FF",
     speaks: ["ar", "en"], learning: ["es", "fr"],
     bio: "Pilot who's obsessed with Spanish cinema. Looking for native speakers to practice conversation.",
     interests: ["aviation", "films", "food"],
@@ -63,9 +83,9 @@ const MOCK_PROFILES = [
   },
   {
     id: 6, name: "Hana", age: 27, city: "Tokyo",
-    avatar: "🍡", bg: "#FFE4F5",
+    bg: "#FFE4F5",
     speaks: ["ja", "ko"], learning: ["en", "es"],
-    bio: "Graphic designer and Studio Ghibli enthusiast. Will gladly explain kanji if you help me understand Spanish verb tenses 😅",
+    bio: "Graphic designer and Studio Ghibli enthusiast. Will gladly explain kanji if you help me understand Spanish verb tenses.",
     interests: ["art", "anime", "music"],
     online: true,
   },
@@ -75,7 +95,7 @@ const MOCK_MESSAGES = [
   { id: 1, from: "Yuna", fromLang: "ko", text: "안녕하세요! 오늘 어때요?", translation: "Hello! How are you today?", mine: false, time: "10:02" },
   { id: 2, from: "me", text: "I'm great! How do you say 'it's a beautiful day' in Korean?", mine: true, time: "10:04" },
   { id: 3, from: "Yuna", fromLang: "ko", text: "날씨가 정말 좋아요! (Nalssiga jeongmal joayo!) It literally means 'the weather is really good!'", mine: false, time: "10:05" },
-  { id: 4, from: "me", text: "날씨가 정말 좋아요! Did I spell that right? 😄", mine: true, time: "10:06" },
+  { id: 4, from: "me", text: "날씨가 정말 좋아요! Did I spell that right?", mine: true, time: "10:06" },
   { id: 5, from: "Yuna", fromLang: "ko", text: "완벽해요! (Wanbyeokhaeyo!) — 'Perfect!' You're a natural! Now, how do you say merci in a more casual way in French?", mine: false, time: "10:07" },
 ];
 
@@ -102,7 +122,11 @@ function NavBar({ tab, setTab }) {
 function LangTag({ lang, type }) {
   const l = LANGUAGES.find(x => x.code === lang);
   if (!l) return null;
-  return <span className={`lang-tag ${type}`}>{l.flag} {l.displayName}</span>;
+  return (
+    <span className={`lang-tag ${type}`}>
+      <LanguageBadge code={lang} /> {l.name}
+    </span>
+  );
 }
 
 function DiscoverPage({ onOpenProfile }) {
@@ -118,26 +142,61 @@ function DiscoverPage({ onOpenProfile }) {
   return (
     <div className="page">
       <div className="discover-header">
-        <h1>Find your <br/>language twin ✨</h1>
+        <h1>
+          Find your <br />
+          language twin
+        </h1>
         <p>Connect, converse, grow together</p>
       </div>
       <div className="filter-row">
-        {filters.map(f => (
-          <button key={f} className={`filter-chip ${activeFilter === f ? "active" : ""}`} onClick={() => setActiveFilter(f)}>
-            {f === "all" ? "🌍 Everyone" : f === "friends" ? "🤝 Language Friends" : f === "couples" ? "💞 Couples" : "💬 Exchange Partners"}
-          </button>
-        ))}
+        {filters.map(f => {
+          const Icon =
+            f === "all"
+              ? Globe
+              : f === "friends"
+                ? Users
+                : f === "couples"
+                  ? Heart
+                  : MessageCircle;
+          const label =
+            f === "all"
+              ? "Everyone"
+              : f === "friends"
+                ? "Language Friends"
+                : f === "couples"
+                  ? "Couples"
+                  : "Exchange Partners";
+          return (
+            <button
+              key={f}
+              className={`filter-chip ${activeFilter === f ? "active" : ""}`}
+              onClick={() => setActiveFilter(f)}
+            >
+              <span className="icon-btn">
+                <AppIcon icon={Icon} size={14} className="app-icon-muted" />
+                {label}
+              </span>
+            </button>
+          );
+        })}
       </div>
       <div className="cards">
         {filtered.map((p, i) => (
           <div key={p.id} className="profile-card animate-in" style={{ animationDelay: `${i * 0.05}s` }} onClick={() => onOpenProfile(p)}>
             <div className="card-top">
-              <div className="avatar" style={{ background: p.bg }}>{p.avatar}</div>
+              <div className="avatar" style={{ background: p.bg }}>
+                {profileInitial(p.name)}
+              </div>
               <div className="card-info">
                 <div className="card-name">
                   {p.name}
                   {p.online && <span className="online-dot" title="Online"/>}
-                  {p.couple && <span className="couple-badge">💞 couple</span>}
+                  {p.couple && (
+                    <span className="couple-badge icon-btn">
+                      <AppIcon icon={Heart} size={12} className="app-icon-accent" />
+                      couple
+                    </span>
+                  )}
                 </div>
                 <div className="card-meta">{p.city}{p.age ? ` · ${p.age}` : ""}</div>
                 <div className="card-bio">{p.bio}</div>
@@ -172,20 +231,22 @@ function MatchesPage({ onOpenChat }) {
   return (
     <div className="page">
       <div className="section-header">
-        <h1>Your matches 💌</h1>
+        <h1>Your matches</h1>
         <p>People who want to exchange languages with you</p>
       </div>
       <div className="match-list">
         {matches.map((p, i) => (
           <div key={p.id} className="match-item animate-in" style={{ animationDelay: `${i * 0.06}s` }} onClick={() => onOpenChat(p)}>
-            <div className="match-avatar" style={{ background: p.bg }}>{p.avatar}</div>
+            <div className="match-avatar" style={{ background: p.bg }}>
+              {profileInitial(p.name)}
+            </div>
             <div className="match-info">
               <div className="match-name">{p.name}</div>
               <div className="match-preview">{p.bio}</div>
               <div className="lang-exchange-badge">
-                {p.speaks.map(l => LANGUAGES.find(x => x.code === l)?.flag).join("")}
-                <span>↔</span>
-                {p.learning.map(l => LANGUAGES.find(x => x.code === l)?.flag).join("")}
+                {p.speaks.map((l: string) => langAbbrev(l)).join(" · ")}
+                <span aria-hidden>↔</span>
+                {p.learning.map((l: string) => langAbbrev(l)).join(" · ")}
               </div>
             </div>
             <div className="match-time">{["2m", "1h", "3h", "1d"][i]}</div>
@@ -239,11 +300,11 @@ function ChatPage({ profile, onBack }) {
       const data = await res.json();
       setHintText(
         data.text ||
-          "Try asking them about their day in their language! 🌟",
+          "Try asking them about their day in their language!",
       );
     } catch {
       setHintText(
-        "Try responding with a question about their language or culture! It keeps the conversation flowing 💬",
+        "Try responding with a question about their language or culture! It keeps the conversation flowing.",
       );
     }
     setLoadingHint(false);
@@ -255,7 +316,9 @@ function ChatPage({ profile, onBack }) {
         <button className="back-btn" onClick={onBack}>
           <svg width="22" height="22" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path d="m15 18-6-6 6-6"/></svg>
         </button>
-        <div className="chat-avatar" style={{ background: profile.bg }}>{profile.avatar}</div>
+        <div className="chat-avatar" style={{ background: profile.bg }}>
+          {profileInitial(profile.name)}
+        </div>
         <div>
           <div className="chat-name">{profile.name}</div>
           <div className="chat-lang-hint">

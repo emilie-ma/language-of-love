@@ -1,5 +1,6 @@
 "use client";
 
+import { LanguageBadge } from "./AppIcons";
 import { SUPPORTED_LANGUAGES } from "@/lib/languages";
 
 export default function LangGrid({
@@ -21,7 +22,7 @@ export default function LangGrid({
           className={`lang-pick-btn ${value === l.code ? "selected" : ""}`}
           onClick={() => onChange(l.code)}
         >
-          <span>{l.flag}</span>
+          <LanguageBadge code={l.code} />
           {l.displayName}
         </button>
       ))}
