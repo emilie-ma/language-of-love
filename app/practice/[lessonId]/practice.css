@@ -901,7 +901,7 @@
   cursor: pointer;
 }
 .breakdown-chip.active {
-  border-color: var(--peach, #E07A5F);
+  border-color: var(--text);
   background: var(--peach-light, #FCEEE8);
   box-shadow: 0 0 0 2px rgba(224, 122, 95, 0.2);
 }

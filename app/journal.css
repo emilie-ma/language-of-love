@@ -3,14 +3,14 @@
  * type-driven hierarchy, white rounded cards with soft shadows. */
 
 :root {
-  --bg-journal: #F5F5F7;
-  --card-bg: #FFFFFF;
+  --bg-journal: var(--bg, #F7F7F8);
+  --card-bg: var(--surface, #FFFFFF);
   --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --card-shadow-hover: 0 2px 6px rgba(0, 0, 0, 0.1),
     0 8px 20px rgba(0, 0, 0, 0.06);
-  --text-primary: #1D1D1F;
-  --text-muted: #86868B;
-  --text-faint: #AEAEB2;
+  --text-primary: var(--text, #1C1C1E);
+  --text-muted: var(--text-muted, #6E6E73);
+  --text-faint: var(--text-muted, #6E6E73);
   --pill-radius: 999px;
   --card-radius: 16px;
 }
@@ -147,16 +147,16 @@
 }
 .journal-practice-dot.practiced_today,
 .journal-practice-dot.practiced {
-  border-color: #5CC88A;
-  background: #5CC88A;
+  border-color: var(--text-primary);
+  background: var(--text-primary);
 }
 .journal-practice-dot.in_progress {
-  border-color: #C9A227;
-  background: #C9A227;
+  border-color: var(--text-muted);
+  background: var(--text-muted);
 }
 .journal-practice-dot.cta {
-  border-color: #007AFF;
-  background: #007AFF;
+  border-color: var(--text-primary);
+  background: var(--text-primary);
 }
 .journal-status-line {
   font-size: 12px;
@@ -164,13 +164,13 @@
 }
 .journal-status-line.practiced_today,
 .journal-status-line.practiced {
-  color: #3d8f5c;
+  color: var(--text-primary);
 }
 .journal-status-line.in_progress {
-  color: #9a7b1a;
+  color: var(--text-muted);
 }
 .journal-status-line.cta {
-  color: #007AFF;
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -273,12 +273,12 @@
   background: var(--text-faint);
   flex-shrink: 0;
 }
-.journal-status.unread { color: #007AFF; font-weight: 600; }
-.journal-status.unread .dot { background: #007AFF; }
-.journal-status.played .dot { background: #5CC88A; }
-.journal-status.new { color: #007AFF; font-weight: 600; }
-.journal-status.new .dot { background: #007AFF; }
-.journal-status.sent .dot { background: #8B8378; }
+.journal-status.unread { color: var(--text-primary); font-weight: 600; }
+.journal-status.unread .dot { background: var(--text-primary); }
+.journal-status.played .dot { background: var(--text-muted); }
+.journal-status.new { color: var(--text-primary); font-weight: 600; }
+.journal-status.new .dot { background: var(--text-primary); }
+.journal-status.sent .dot { background: var(--text-muted); }
 .journal-from {
   margin: 6px 0 0;
   font-size: 12px;
@@ -290,8 +290,8 @@
   margin-bottom: 12px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--accent-light, #e8f2ff);
-  color: var(--text-dark, #1d1d1f);
+  background: var(--surface-muted, #EBEBED);
+  color: var(--text);
   font-size: 14px;
   font-weight: 600;
 }
@@ -366,7 +366,7 @@
   color: var(--text-muted);
 }
 .invite-chip code {
-  font-family: 'Inter Tight', sans-serif;
+  font-family: ui-monospace, "SF Mono", monospace;
   font-weight: 700;
   letter-spacing: 1.6px;
   color: var(--text-primary);
@@ -386,7 +386,7 @@
   font-size: 13px;
   color: var(--text-primary);
 }
-.invite-chip button:hover { background: #EAE5DA; }
+.invite-chip button:hover { background: var(--border); }
 
 /* Tiny streak chip (top-left) */
 .streak-chip {

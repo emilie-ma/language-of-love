@@ -528,7 +528,7 @@ function Onboarding({ onDone }) {
       )}
       <div style={{ flex: 1 }}>
         <div style={{ marginBottom: 8 }}>
-          <div style={{ fontSize: 13, color: "var(--peach)", fontWeight: 600, marginBottom: 8 }}>Step {step + 1} of {steps.length}</div>
+          <div style={{ fontSize: 13, color: "var(--text)", fontWeight: 600, marginBottom: 8 }}>Step {step + 1} of {steps.length}</div>
           <h1 className="animate-in">{curr.title}</h1>
           <p>{curr.subtitle}</p>
         </div>

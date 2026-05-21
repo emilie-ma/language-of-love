@@ -3,7 +3,7 @@
 .role-banner {
   margin: 0 20px 16px;
   padding: 14px 16px;
-  background: linear-gradient(135deg, var(--peach-light), #f7f0ff);
+  background: var(--surface-muted, #EBEBED);
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
 }
@@ -38,7 +38,7 @@
   text-decoration: none;
   font-size: 15px;
 }
-.cta-primary { background: var(--accent, #007aff); color: white; border: none; }
+.cta-primary { background: var(--text, #1C1C1E); color: var(--surface, #FFFFFF); border: none; }
 .cta-secondary {
   background: var(--warm-beige);
   color: var(--text-dark);
@@ -49,8 +49,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  background: #fff8e8;
-  color: #b8860b;
+  background: var(--surface-muted, #EBEBED);
+  color: var(--text);
   padding: 6px 12px;
   border-radius: 20px;
   font-size: 13px;
@@ -61,8 +61,8 @@
 .invite-box {
   margin: 16px 20px;
   padding: 16px;
-  background: #f7f0ff;
-  border: 1px solid #e0d0f5;
+  background: var(--surface-muted, #EBEBED);
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
 }
 .invite-code-card {
@@ -101,7 +101,7 @@
   margin: 0 0 20px;
 }
 .invite-email-error {
-  color: #c45c4a;
+  color: var(--text);
 }
 .invite-copy-btn {
   margin-top: 0;
@@ -112,7 +112,7 @@
   padding: 12px;
   background: transparent;
   border: none;
-  color: var(--accent, #007aff);
+  color: var(--text);
   font-size: 15px;
   font-weight: 500;
   cursor: pointer;
@@ -144,9 +144,9 @@
   border: 1px solid var(--border);
 }
 .invite-email-status.success {
-  color: #2d6a4f;
-  border-color: #b7e4c7;
-  background: #f0faf4;
+  color: var(--text);
+  border-color: var(--border);
+  background: var(--surface-muted, #EBEBED);
 }
 .invite-email-status.info {
   color: var(--text-mid);
@@ -154,8 +154,8 @@
   background: var(--card-bg);
 }
 .invite-email-status.error {
-  border-color: #f5c2c0;
-  background: #fff5f5;
+  border-color: var(--border);
+  background: var(--surface-muted, #EBEBED);
 }
 .invite-email-status.error p {
   margin-bottom: 10px;
@@ -164,7 +164,7 @@
   font-size: 28px;
   font-weight: 700;
   letter-spacing: 4px;
-  color: #7c4ab8;
+  color: var(--text);
   margin: 8px 0;
 }
 .invite-link {
@@ -181,7 +181,7 @@
   text-align: left;
   font-family: inherit;
 }
-.choice-card.selected { border-color: var(--accent); background: var(--accent-light); }
+.choice-card.selected { border-color: var(--text); background: var(--surface-muted, #EBEBED); }
 .choice-card .choice-icon {
   display: flex;
   align-items: center;
@@ -206,7 +206,7 @@
   text-align: left;
   font-family: inherit;
 }
-.topic-chip.selected { border-color: var(--accent); background: var(--accent-light); }
+.topic-chip.selected { border-color: var(--text); background: var(--surface-muted, #EBEBED); }
 .topic-chip .topic-icon {
   display: flex;
   align-items: center;
@@ -242,15 +242,15 @@
   position: absolute;
   top: 12px;
   left: 12px;
-  background: #e53935;
-  color: white;
+  background: var(--text);
+  color: var(--surface);
   font-size: 12px;
   font-weight: 700;
   padding: 4px 8px;
   border-radius: 6px;
 }
 .video-actions { margin-top: 12px; display: flex; gap: 10px; flex-direction: column; }
-.onboarding-btn.danger { background: #c45c4a; }
+.onboarding-btn.danger { background: var(--text); }
 
 .lesson-card {
   margin: 0 20px 12px;
@@ -274,7 +274,7 @@
   cursor: pointer;
   font-family: inherit;
 }
-.btn-practice { background: var(--accent); color: white; }
+.btn-practice { background: var(--text); color: var(--surface); }
 .btn-watch { background: var(--warm-beige); color: var(--text-dark); }
 
 .practice-header { padding: 20px; }
@@ -287,7 +287,7 @@
 }
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), #0056b3);
+  background: var(--text);
   transition: width 0.3s;
 }
 
@@ -316,8 +316,8 @@
   font-size: 14px;
   cursor: pointer;
 }
-.option-btn.correct { border-color: #5cc88a; background: #e8f8ef; }
-.option-btn.wrong { border-color: #e8705a; background: var(--peach-light); }
+.option-btn.correct { border-color: var(--text); background: var(--surface-muted, #EBEBED); }
+.option-btn.wrong { border-color: var(--text-muted); background: var(--surface-muted, #EBEBED); }
 
 .blank-input {
   width: 100%;
@@ -329,7 +329,7 @@
   margin-bottom: 12px;
 }
 
-.form-error { color: #c45c4a; font-size: 13px; padding: 0 20px 8px; }
+.form-error { color: var(--text); font-size: 13px; padding: 0 20px 8px; }
 .loading-screen {
   min-height: 100vh;
   display: flex;
@@ -398,9 +398,9 @@
   color: var(--text-mid);
 }
 .freeform-toggle .pill.active {
-  background: var(--peach);
-  color: white;
-  border-color: var(--peach);
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
   font-weight: 600;
 }
 .freeform-textarea {
@@ -448,8 +448,8 @@
 
 /* REC badge warning state */
 .rec-badge.warn {
-  background: #f0a23a;
-  color: white;
+  background: var(--text-muted);
+  color: var(--surface);
 }
 
 /* Topic recap on record page */
@@ -461,7 +461,7 @@
   flex-direction: column;
   gap: 4px;
 }
-.topic-recap-warn { color: #c45c4a; font-size: 12px; }
+.topic-recap-warn { color: var(--text-muted); font-size: 12px; }
 
 /* Practice video element (hidden-ish; just for scrubbing audio) */
 .practice-video {
@@ -480,9 +480,9 @@
   gap: 6px;
   padding: 8px 14px;
   border-radius: 999px;
-  border: 1px solid var(--peach-light);
-  background: var(--peach-light);
-  color: var(--peach);
+  border: 1px solid var(--border);
+  background: var(--surface-muted, #EBEBED);
+  color: var(--text);
   font-family: inherit;
   font-weight: 600;
   font-size: 13px;
@@ -528,8 +528,8 @@
   cursor: default;
 }
 .chip.placed {
-  background: white;
-  border-color: var(--peach-light);
+  background: var(--surface);
+  border-color: var(--border);
 }
 .build-actions {
   display: flex;
@@ -547,7 +547,7 @@
 .build-actions .onboarding-btn { flex: 2; }
 
 .drill-correct {
-  color: #2f8d57;
+  color: var(--text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -577,8 +577,8 @@
   margin: 12px 20px 16px;
   padding: 16px;
   border-radius: var(--radius-sm);
-  background: linear-gradient(135deg, var(--peach-light), #f7f0ff);
-  border: 1px solid #e0d0f5;
+  background: var(--surface-muted, #EBEBED);
+  border: 1px solid var(--border);
   display: flex;
   gap: 12px;
   align-items: flex-start;
@@ -607,8 +607,8 @@
 
 /* Lesson card variants */
 .lesson-card.starter {
-  background: linear-gradient(135deg, #ffffff, var(--peach-light));
-  border-color: #f3d4c5;
+  background: var(--surface);
+  border-color: var(--border);
 }
 .lesson-note {
   margin-top: 8px;
@@ -630,7 +630,7 @@
   border-radius: 50%;
   background: var(--border);
 }
-  .progress-dot.filled { background: var(--accent); }
+  .progress-dot.filled { background: var(--text); }
 
 .invite-action-row {
   display: flex;
@@ -639,9 +639,9 @@
 }
 .invite-action-row .copy-btn { flex: 1; }
 .copy-btn.primary {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
+  background: var(--text);
+  color: var(--surface);
+  border-color: var(--text);
 }
 
 .redirect-tip {
@@ -649,7 +649,7 @@
   padding: 14px;
   border-radius: var(--radius-sm);
   background: var(--card-bg);
-  border: 1px dashed var(--peach);
+  border: 1px dashed var(--border);
 }
 .redirect-tip p {
   font-size: 13.5px;

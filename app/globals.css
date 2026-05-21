@@ -1,15 +1,36 @@
 @import "tailwindcss";
 
 :root {
+  --bg: #F7F7F8;
+  --text: #1C1C1E;
+  --text-muted: #6E6E73;
+  --surface: #FFFFFF;
+  --border: #E5E5EA;
+  --surface-muted: #EBEBED;
   --font-heading: "Helvetica Neue", Helvetica, Arial, sans-serif;
-  --apple-bg: #f5f5f7;
-  --apple-bg-alt: #fbfbfd;
-  --apple-text: #1d1d1f;
-  --apple-text-secondary: #86868b;
-  --apple-text-tertiary: #aeaeb2;
-  --apple-accent: #007aff;
-  --apple-accent-light: #e8f2ff;
-  --apple-border: #d2d2d7;
+
+  /* Legacy aliases — map old tokens to two-color palette */
+  --text-primary: var(--text);
+  --text-dark: var(--text);
+  --text-mid: var(--text-muted);
+  --text-light: var(--text-muted);
+  --text-faint: var(--text-muted);
+  --warm-bg: var(--bg);
+  --card-bg: var(--surface);
+  --warm-beige: var(--surface-muted);
+  --bg-journal: var(--bg);
+  --apple-bg: var(--bg);
+  --apple-bg-alt: var(--bg);
+  --apple-text: var(--text);
+  --apple-text-secondary: var(--text-muted);
+  --apple-text-tertiary: var(--text-muted);
+  --apple-border: var(--border);
+  --apple-accent: var(--text);
+  --apple-accent-light: var(--surface-muted);
+  --accent: var(--text);
+  --accent-light: var(--surface-muted);
+  --peach: var(--text);
+  --peach-light: var(--surface-muted);
   --apple-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
   --apple-radius: 16px;
   --apple-radius-sm: 12px;
@@ -22,8 +43,8 @@ body {
   min-height: 100%;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
     sans-serif;
-  background: var(--apple-bg);
-  color: var(--apple-text);
+  background: var(--bg);
+  color: var(--text);
   -webkit-font-smoothing: antialiased;
 }
 
@@ -31,7 +52,7 @@ h1,
 h2,
 h3,
 h4,
-.onboarding-title,
+.onboarding-step-heading,
 .journal-title,
 .journal-date-group,
 .cam-title,
@@ -43,22 +64,17 @@ h4,
   font-synthesis: none;
 }
 
-.onboarding-title {
-  font-weight: 400;
-  letter-spacing: -0.02em;
-}
-
 .app-icon {
   flex-shrink: 0;
   color: currentColor;
 }
 
 .app-icon-muted {
-  color: var(--apple-text-secondary, #86868b);
+  color: var(--text-muted);
 }
 
 .app-icon-accent {
-  color: var(--apple-accent, #007aff);
+  color: var(--text);
 }
 
 .lang-badge {
@@ -72,8 +88,8 @@ h4,
   letter-spacing: 0.04em;
   line-height: 1.4;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.06);
-  color: var(--apple-text-secondary, #86868b);
+  background: rgba(28, 28, 30, 0.06);
+  color: var(--text-muted);
 }
 
 .icon-btn {

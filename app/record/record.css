@@ -208,7 +208,7 @@
   transition: width 0.18s linear;
 }
 .story-bar.live .story-bar-fill {
-  background: #ff3b30;
+  background: var(--text, #1C1C1E);
 }
 .story-bar.pending .story-bar-fill {
   background: rgba(255, 255, 255, 0.55);
@@ -535,7 +535,7 @@
 }
 .cam-record-ring .ring-fg {
   fill: none;
-  stroke: #ff3b30;
+  stroke: var(--text, #1C1C1E);
   stroke-width: 4;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.95s linear;
@@ -546,7 +546,7 @@
   left: 50%;
   width: 56px;
   height: 56px;
-  background: #ff3b30;
+  background: var(--text, #1C1C1E);
   border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.85);
   transform: translate(-50%, -50%);
@@ -592,7 +592,7 @@
   width: 28px;
   height: 28px;
   border-radius: 6px;
-  background: #ff3b30;
+  background: var(--text, #1C1C1E);
   border: 3px solid rgba(255, 255, 255, 0.85);
   transform: translate(-50%, -50%);
 }
