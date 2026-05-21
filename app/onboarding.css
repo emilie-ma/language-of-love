@@ -52,7 +52,7 @@
 }
 
 .onboarding-progress-segment.filled {
-  background: var(--text);
+  background: var(--text, #1c1c1e);
 }
 
 h1.onboarding-step-heading {
@@ -90,6 +90,11 @@ h1.onboarding-step-heading {
   margin-top: 0;
 }
 
+.onboarding-field-group .text-input-field:focus {
+  border-color: var(--text);
+  outline: none;
+}
+
 .onboarding-lang-block {
   margin-top: 20px;
 }
@@ -109,14 +114,15 @@ h1.onboarding-step-heading {
   line-height: 1.45;
 }
 
-.onboarding-btn {
+.onboarding-btn,
+.onboarding-btn-primary {
   margin-top: 24px;
   width: 100%;
   min-height: 50px;
   padding: 14px 20px;
   border-radius: 12px;
-  background: var(--text);
-  color: var(--surface);
+  background: var(--text, #1c1c1e);
+  color: var(--surface, #ffffff);
   font-family: inherit;
   font-size: 17px;
   font-weight: 600;

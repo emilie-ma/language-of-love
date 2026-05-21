@@ -93,7 +93,12 @@ function OnboardingStepHeader({
         {step}
       </div>
       <OnboardingProgress total={total} current={step - 1} />
-      <h1 className="onboarding-step-heading">{title}</h1>
+      <h1
+        className="onboarding-step-heading"
+        style={{ fontWeight: 400, fontStyle: "normal" }}
+      >
+        {title}
+      </h1>
     </header>
   );
 }
@@ -299,7 +304,12 @@ function OnboardingInner() {
         <div className="onboarding page-pad invite-minimal">
           <div className="onboarding-done">
             <AppIcon icon={Check} size={32} className="app-icon-accent" />
-            <h1 className="onboarding-step-heading">Done</h1>
+            <h1
+              className="onboarding-step-heading"
+              style={{ fontWeight: 400, fontStyle: "normal" }}
+            >
+              Done
+            </h1>
           </div>
 
           {emailStatus === "sent" && (
