@@ -25,7 +25,7 @@ function storageUnavailableResponse() {
   return NextResponse.json(
     {
       error:
-        "Couple storage is not configured. Add Vercel KV / Upstash Redis, or set INVITE_TOKEN_SECRET for signed invite links.",
+        "Couple storage is not configured. Add Vercel KV / Upstash Redis, or set COUPLE_INVITE_SECRET for signed invite links.",
     },
     { status: 503 },
   );

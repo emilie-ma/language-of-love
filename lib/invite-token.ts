@@ -6,9 +6,8 @@ const TOKEN_VERSION = "v1";
 
 function tokenSecret(): string | null {
   const secret =
-    process.env.INVITE_TOKEN_SECRET?.trim() ||
-    process.env.KV_REST_API_TOKEN?.trim() ||
-    process.env.UPSTASH_REDIS_REST_TOKEN?.trim();
+    process.env.COUPLE_INVITE_SECRET?.trim() ||
+    process.env.INVITE_TOKEN_SECRET?.trim();
   if (secret) return secret;
   if (process.env.NODE_ENV !== "production") return "lol-dev-invite-secret";
   return null;
