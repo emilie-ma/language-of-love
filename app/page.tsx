@@ -92,7 +92,7 @@ function OnboardingInner() {
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [emailStatus, setEmailStatus] = useState<
-    "idle" | "sending" | "sent" | "error"
+    "idle" | "sending" | "sent" | "manual" | "error"
   >("idle");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [autoRedirectIn, setAutoRedirectIn] = useState<number | null>(null);
@@ -131,7 +131,18 @@ function OnboardingInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       });
-      const { ok, data } = await parseApiJson<{ error?: string }>(res);
+      const { ok, status, data } = await parseApiJson<{
+        error?: string;
+        configured?: boolean;
+      }>(res);
+      if (
+        !ok &&
+        status === 503 &&
+        data.configured === false
+      ) {
+        setEmailStatus("manual");
+        return;
+      }
       if (!ok) {
         throw new Error(apiErrorMessage(data, "Could not send invite email"));
       }
@@ -328,6 +339,12 @@ function OnboardingInner() {
           {emailStatus === "sending" && (
             <p className="invite-email-status">Sending invite email…</p>
           )}
+          {emailStatus === "manual" && (
+            <p className="invite-email-status warning">
+              Email isn&apos;t set up on the server yet — copy the link below to
+              text your partner. Your space is ready either way.
+            </p>
+          )}
           {emailStatus === "error" && (
             <div className="invite-email-status error">
               <p>{emailError ?? "Could not send email"}</p>
@@ -336,7 +353,7 @@ function OnboardingInner() {
                 className="copy-btn"
                 onClick={handleResendEmail}
               >
-                Resend email
+                Try sending again
               </button>
             </div>
           )}

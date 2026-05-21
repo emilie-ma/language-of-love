@@ -118,3 +118,35 @@ GitHub: `emilie-ma/monke-dating` (auto-deploy on push to `main`).
 | `RESEND_API_KEY` | Yes (for email invites) | Sends partner invite email from `/api/send-invite` |
 | `RESEND_FROM_EMAIL` | No | Verified sender domain in Resend (default: `onboarding@resend.dev`) |
 | `ANTHROPIC_API_KEY` | No | Cues, batch cues, scripts, translations (graceful static fallbacks) |
+
+### Enable partner invite email (Resend)
+
+Production currently needs **`RESEND_API_KEY`** on Vercel (Dashboard → Project → Settings → Environment Variables). Without it, onboarding still works: the invite screen shows your code and link — copy or share them manually.
+
+1. Sign up at [resend.com](https://resend.com) (free tier is enough to start).
+2. **API Keys** → Create API Key → copy the `re_…` value.
+3. Vercel → [language-of-love](https://vercel.com/emiliema-6603s-projects/language-of-love) → **Settings → Environment Variables** → add `RESEND_API_KEY` for **Production** (and Preview if you want).
+4. Optional: verify a domain in Resend and set `RESEND_FROM_EMAIL` (otherwise the app uses `onboarding@resend.dev`, which only delivers to your Resend account email in test mode).
+5. **Redeploy** production (Deployments → … → Redeploy) so the new env is picked up.
+
+CLI alternative (from this repo folder):
+
+```bash
+npx vercel env add RESEND_API_KEY production
+npx vercel deploy --prod --yes
+```
+
+### Vercel deploy notes
+
+- **GitHub auto-deploy** can fail with `COMMIT_AUTHOR_REQUIRED` if git uses a local-only email (e.g. `you@your-macbook.local`). Use a GitHub-verified email on commits, e.g. `emilie-ma@users.noreply.github.com`, or deploy from your machine with `npx vercel deploy --prod --yes`.
+- **Manual production deploy** (without pushing `.git` quirks): rsync the project to a temp folder excluding `.git`, then run `npx vercel deploy --prod --yes` from that folder linked to the same Vercel project.
+
+### Where the code lives
+
+| Location | URL / path |
+|----------|------------|
+| GitHub | https://github.com/emilie-ma/monke-dating |
+| Local clone | `/Users/emiliema/Downloads/language-of-love` |
+| Vercel dashboard | https://vercel.com/emiliema-6603s-projects/language-of-love |
+
+Key files: `app/page.tsx` (onboarding + invite), `app/record/page.tsx` (camera recorder), `app/api/couple/route.ts` (create/join couple), `app/api/send-invite/route.ts` (Resend), `lib/server-store.ts` (persistence).
