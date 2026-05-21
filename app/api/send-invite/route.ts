@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   const from =
-    process.env.RESEND_FROM_EMAIL?.trim() || "onboarding@resend.dev";
+    process.env.RESEND_FROM_EMAIL?.trim() || "Language of Love <hello@languageoflove.app>";
   const resend = new Resend(apiKey);
   const subject = `${starterName} invited you to Language of Love`;
 

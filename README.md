@@ -67,7 +67,7 @@ Without env vars, onboarding uses an **in-memory store** and **signed invite lin
 | Variable | Required for | Local dev | Production (Vercel) |
 |----------|--------------|-----------|---------------------|
 | `RESEND_API_KEY` | Automatic invite email | Optional | **Yes** (for email) |
-| `RESEND_FROM_EMAIL` | Custom sender domain | Optional | Optional |
+| `RESEND_FROM_EMAIL` | Verified sender (e.g. `hello@languageoflove.app`) | Optional (`hello@languageoflove.app` default in code) | **Recommended** |
 | `BLOB_READ_WRITE_TOKEN` | Persist invite codes across deploys | Optional | **Recommended** |
 | `KV_REST_API_URL` + `KV_REST_API_TOKEN` | Fast Redis lookup for couples/lessons | Optional | Optional (if using KV) |
 | `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Same as KV (Upstash direct) | Optional | Optional |
@@ -87,14 +87,14 @@ When a starter creates a couple space, the app calls `POST /api/send-invite` wit
 3. Add to Vercel:
    - Open [language-of-love → Settings → Environment Variables](https://vercel.com/emiliema-6603s-projects/language-of-love/settings/environment-variables)
    - Add **`RESEND_API_KEY`** → paste your key → check **Production** (and Preview if you want) → Save
-   - Optional: add **`RESEND_FROM_EMAIL`** with a verified domain sender (otherwise the app uses `onboarding@resend.dev`, which in test mode only delivers to your Resend account email)
+   - Add **`RESEND_FROM_EMAIL`** → `hello@languageoflove.app` (or `Language of Love <hello@languageoflove.app>`) → check **Production** → Save. Domain **languageoflove.app** must be verified in Resend.
 4. Redeploy (or push to `main` for auto-deploy).
 
 CLI alternative (when logged in to Vercel):
 
 ```bash
 npx vercel env add RESEND_API_KEY production
-npx vercel env add RESEND_FROM_EMAIL production   # optional
+npx vercel env add RESEND_FROM_EMAIL production   # hello@languageoflove.app
 ```
 
 For local email testing, add `RESEND_API_KEY` to `.env.local` (never commit this file).
