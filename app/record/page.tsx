@@ -598,7 +598,7 @@ function RecordContent() {
         </button>
         <div className="cam-title">
           <span className="cam-title-main">
-            for <em>{partner?.name ?? "your partner"}</em>
+            for {partner?.name ?? "your partner"}
           </span>
         </div>
         <span aria-hidden className="cam-top-spacer" />
@@ -1033,7 +1033,7 @@ function RecordContent() {
             <p className="lang-help lang-help-top">
               Choose the language you&apos;ll speak in this recording. Cues and
               speech recognition use this language; the hint below each cue is
-              in <em>{langName(hintLanguage)}</em>
+              in {langName(hintLanguage)}
               {effectiveSpoken === hintLanguage
                 ? " (same language — hint is hidden)"
                 : ""}

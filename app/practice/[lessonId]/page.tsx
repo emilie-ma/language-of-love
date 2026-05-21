@@ -513,7 +513,7 @@ function PracticeContent() {
       <AppShell>
         <div className="page page-pad practice-header">
           <h1>
-            Nothing to <em>practice</em> yet
+            Nothing to practice yet
           </h1>
           <p>
             This lesson doesn&apos;t have any phrases or audio yet. Try
@@ -543,7 +543,7 @@ function PracticeContent() {
       <AppShell>
         <div className="page page-pad practice-header">
           <h1>
-            Lesson <em>complete!</em>
+            Lesson complete!
           </h1>
           <p>
             You practiced {drills.length} phrase{drills.length === 1 ? "" : "s"}{" "}
@@ -755,7 +755,7 @@ function SentPreview({
           </span>
         </button>
         <h1>
-          Your <em>lesson</em>
+          Your lesson
         </h1>
         <p>
           {partnerName} can practice when they&apos;re ready — you&apos;ll see

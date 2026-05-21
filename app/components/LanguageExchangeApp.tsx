@@ -461,7 +461,7 @@ function Onboarding({ onDone }) {
 
   const steps = [
     {
-      title: <><em>Hello!</em> Which languages do you speak?</>,
+      title: <>Hello! Which languages do you speak?</>,
       subtitle: "Select all that apply — these are what you'll teach others.",
       content: (
         <div className="onboarding-langs">
@@ -476,7 +476,7 @@ function Onboarding({ onDone }) {
       valid: speaks.length > 0,
     },
     {
-      title: <>Which language do you <em>want to learn?</em></>,
+      title: <>Which language do you want to learn?</>,
       subtitle: "This is what your match will teach you!",
       content: (
         <div className="onboarding-langs">
@@ -491,7 +491,7 @@ function Onboarding({ onDone }) {
       valid: learning.length > 0,
     },
     {
-      title: <>What's your <em>name?</em></>,
+      title: <>What's your name?</>,
       subtitle: "This is how you'll appear to others.",
       content: (
         <>
