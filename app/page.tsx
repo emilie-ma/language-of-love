@@ -131,19 +131,15 @@ function OnboardingInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       });
-      const { ok, status, data } = await parseApiJson<{
+      const { ok, data } = await parseApiJson<{
         error?: string;
         configured?: boolean;
       }>(res);
-      if (
-        !ok &&
-        status === 503 &&
-        data.configured === false
-      ) {
-        setEmailStatus("manual");
-        return;
-      }
       if (!ok) {
+        if (res.status === 503 && data.configured === false) {
+          setEmailStatus("manual");
+          return;
+        }
         throw new Error(apiErrorMessage(data, "Could not send invite email"));
       }
       setEmailStatus("sent");
@@ -340,9 +336,9 @@ function OnboardingInner() {
             <p className="invite-email-status">Sending invite email…</p>
           )}
           {emailStatus === "manual" && (
-            <p className="invite-email-status warning">
-              Email isn&apos;t set up on the server yet — copy the link below to
-              text your partner. Your space is ready either way.
+            <p className="invite-email-status info">
+              Share your code or link below — automatic email isn&apos;t set up
+              yet.
             </p>
           )}
           {emailStatus === "error" && (
@@ -353,7 +349,7 @@ function OnboardingInner() {
                 className="copy-btn"
                 onClick={handleResendEmail}
               >
-                Try sending again
+                Resend email
               </button>
             </div>
           )}

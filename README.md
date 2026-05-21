@@ -52,20 +52,76 @@ Shared static pool and dice seeds live in `lib/prompts.ts`. Hints use `speakerNa
 
 ```bash
 npm install
+cp .env.example .env.local   # optional — app runs without it
 npm run dev
 ```
 
 Open [http://localhost:3000](http://localhost:3000).
 
-Copy `.env.example` to `.env.local` and set `RESEND_API_KEY` to send partner invite emails during onboarding. Without it, the invite screen still works — copy code/link manually and use **Resend email**.
+Without env vars, onboarding uses an **in-memory store** and **signed invite links** (dev token secret is automatic). Copy or share your invite code/link — automatic email requires `RESEND_API_KEY` (see below).
 
-### Partner invite email
+## Environment setup
 
-When a starter creates a couple space, the app calls `POST /api/send-invite` with the partner email, 6-character code, and signed invite link (`/join?code=…&token=…`). Configure on Vercel:
+### Quick reference
 
-- `RESEND_API_KEY` — from [resend.com](https://resend.com)
-- `RESEND_FROM_EMAIL` — optional verified sender (defaults to `onboarding@resend.dev` for testing)
+| Variable | Required for | Local dev | Production (Vercel) |
+|----------|--------------|-----------|---------------------|
+| `RESEND_API_KEY` | Automatic invite email | Optional | **Yes** (for email) |
+| `RESEND_FROM_EMAIL` | Custom sender domain | Optional | Optional |
+| `BLOB_READ_WRITE_TOKEN` | Persist invite codes across deploys | Optional | **Recommended** |
+| `KV_REST_API_URL` + `KV_REST_API_TOKEN` | Fast Redis lookup for couples/lessons | Optional | Optional (if using KV) |
+| `UPSTASH_REDIS_REST_URL` + `UPSTASH_REDIS_REST_TOKEN` | Same as KV (Upstash direct) | Optional | Optional |
+| `COUPLE_INVITE_SECRET` / `INVITE_TOKEN_SECRET` | Custom signed invite tokens | Optional (dev default) | Optional (auto from `VERCEL_PROJECT_ID`) |
+| `ANTHROPIC_API_KEY` | AI cues, translations, breakdowns | Optional | Optional |
 
+### Partner invite email (Resend)
+
+When a starter creates a couple space, the app calls `POST /api/send-invite` with the partner email, 6-character code, and signed invite link (`/join?code=…&token=…`).
+
+**Without `RESEND_API_KEY`:** the invite screen still works — copy code, copy link, or share. A gentle banner appears instead of an error.
+
+**To enable automatic email:**
+
+1. Sign up at [resend.com](https://resend.com) (free tier is enough to start).
+2. Create an API key: Dashboard → **API Keys** → **Create API Key**.
+3. Add to Vercel:
+   - Open [language-of-love → Settings → Environment Variables](https://vercel.com/emiliema-6603s-projects/language-of-love/settings/environment-variables)
+   - Add **`RESEND_API_KEY`** → paste your key → check **Production** (and Preview if you want) → Save
+   - Optional: add **`RESEND_FROM_EMAIL`** with a verified domain sender (otherwise the app uses `onboarding@resend.dev`, which in test mode only delivers to your Resend account email)
+4. Redeploy (or push to `main` for auto-deploy).
+
+CLI alternative (when logged in to Vercel):
+
+```bash
+npx vercel env add RESEND_API_KEY production
+npx vercel env add RESEND_FROM_EMAIL production   # optional
+```
+
+For local email testing, add `RESEND_API_KEY` to `.env.local` (never commit this file).
+
+### Partner code persistence (Blob / KV)
+
+Couple sessions and invite codes are stored via:
+
+1. **Vercel KV or Upstash Redis** (preferred when connected) — `KV_REST_API_*` or `UPSTASH_REDIS_REST_*`
+2. **Vercel Blob** (fallback) — `BLOB_READ_WRITE_TOKEN` writes couple JSON by invite code
+3. **Signed invite tokens** in the URL — works even when storage is cold; secret auto-derived on Vercel from `VERCEL_PROJECT_ID`, or uses a dev default locally
+
+Connect storage in Vercel Dashboard → **Storage** → add **Blob** and/or **Upstash Redis**. Env vars are injected automatically.
+
+Pull dev vars locally:
+
+```bash
+npx vercel env pull .env.local
+```
+
+### Signed invite tokens
+
+Set `COUPLE_INVITE_SECRET` (or alias `INVITE_TOKEN_SECRET`) only if you need a custom secret. On Vercel production, `VERCEL_PROJECT_ID` is enough. Locally, no env is needed — `lib/invite-token.ts` uses a safe dev default.
+
+### AI features
+
+`ANTHROPIC_API_KEY` enables live AI cues and translations. Without it, static fallbacks in `lib/prompts.ts` still work.
 ### Speech recognition
 
 Live transcription uses the browser Web Speech API (`webkitSpeechRecognition` in Chrome/Edge; limited or unavailable in Firefox and on some mobile browsers). The recorder passes a BCP-47 tag from `lib/languages.ts` (e.g. `en-US`, `zh-CN`, `ru-RU`) matching the **Speaking** language you pick. **Chrome desktop** is the most reliable for SR; **Safari on iOS** may not transcribe — drills then fall back to on-screen cues.
@@ -111,42 +167,4 @@ npm start
 
 GitHub: `emilie-ma/monke-dating` (auto-deploy on push to `main`).
 
-## Environment variables
-
-| Variable | Required | Description |
-|----------|----------|-------------|
-| `RESEND_API_KEY` | Yes (for email invites) | Sends partner invite email from `/api/send-invite` |
-| `RESEND_FROM_EMAIL` | No | Verified sender domain in Resend (default: `onboarding@resend.dev`) |
-| `ANTHROPIC_API_KEY` | No | Cues, batch cues, scripts, translations (graceful static fallbacks) |
-
-### Enable partner invite email (Resend)
-
-Production currently needs **`RESEND_API_KEY`** on Vercel (Dashboard → Project → Settings → Environment Variables). Without it, onboarding still works: the invite screen shows your code and link — copy or share them manually.
-
-1. Sign up at [resend.com](https://resend.com) (free tier is enough to start).
-2. **API Keys** → Create API Key → copy the `re_…` value.
-3. Vercel → [language-of-love](https://vercel.com/emiliema-6603s-projects/language-of-love) → **Settings → Environment Variables** → add `RESEND_API_KEY` for **Production** (and Preview if you want).
-4. Optional: verify a domain in Resend and set `RESEND_FROM_EMAIL` (otherwise the app uses `onboarding@resend.dev`, which only delivers to your Resend account email in test mode).
-5. **Redeploy** production (Deployments → … → Redeploy) so the new env is picked up.
-
-CLI alternative (from this repo folder):
-
-```bash
-npx vercel env add RESEND_API_KEY production
-npx vercel deploy --prod --yes
-```
-
-### Vercel deploy notes
-
-- **GitHub auto-deploy** can fail with `COMMIT_AUTHOR_REQUIRED` if git uses a local-only email (e.g. `you@your-macbook.local`). Use a GitHub-verified email on commits, e.g. `emilie-ma@users.noreply.github.com`, or deploy from your machine with `npx vercel deploy --prod --yes`.
-- **Manual production deploy** (without pushing `.git` quirks): rsync the project to a temp folder excluding `.git`, then run `npx vercel deploy --prod --yes` from that folder linked to the same Vercel project.
-
-### Where the code lives
-
-| Location | URL / path |
-|----------|------------|
-| GitHub | https://github.com/emilie-ma/monke-dating |
-| Local clone | `/Users/emiliema/Downloads/language-of-love` |
-| Vercel dashboard | https://vercel.com/emiliema-6603s-projects/language-of-love |
-
-Key files: `app/page.tsx` (onboarding + invite), `app/record/page.tsx` (camera recorder), `app/api/couple/route.ts` (create/join couple), `app/api/send-invite/route.ts` (Resend), `lib/server-store.ts` (persistence).
+See **Environment setup** above for all variables. Key files: `app/page.tsx` (onboarding + invite), `app/record/page.tsx` (camera recorder), `app/api/couple/route.ts` (create/join couple), `app/api/send-invite/route.ts` (Resend), `lib/server-store.ts` (persistence), `lib/invite-token.ts` (signed links).

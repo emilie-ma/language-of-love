@@ -97,15 +97,15 @@
   background: var(--card-bg);
   border: 1px solid var(--border);
 }
-.invite-email-status.warning {
-  color: #7a5c2e;
-  border-color: #e8d4a8;
-  background: #fffaf0;
-}
 .invite-email-status.success {
   color: #2d6a4f;
   border-color: #b7e4c7;
   background: #f0faf4;
+}
+.invite-email-status.info {
+  color: var(--text-mid);
+  border-color: var(--border);
+  background: var(--card-bg);
 }
 .invite-email-status.error {
   border-color: #f5c2c0;
