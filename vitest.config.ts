@@ -5,7 +5,8 @@ export default defineConfig({
   test: {
     environment: "node",
     globals: false,
-    include: ["**/*.test.ts"],
+    include: ["lib/**/*.test.ts", "app/**/*.test.ts"],
+    exclude: ["**/node_modules/**", "**/.cache/**", "**/.next/**"],
     setupFiles: ["./vitest.setup.ts"],
   },
   resolve: {

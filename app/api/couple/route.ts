@@ -19,6 +19,7 @@ import {
   verifyInviteToken,
 } from "@/lib/invite-token";
 import { normalizeLangCode } from "@/lib/languages";
+import { inferPartnerLanguages } from "@/lib/onboarding-inference";
 import { buildStarterLesson } from "@/lib/starter-script";
 
 const STARTER_AUTHOR = "Language of Love 💌";
@@ -193,18 +194,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const partnerSpeaks = speaks?.trim()
-      ? normalizeLangCode(speaks)
-      : normalizeLangCode(starter.learning);
-    const partnerLearning = learning?.trim()
-      ? normalizeLangCode(learning)
-      : normalizeLangCode(starter.speaks);
+    const inferred = inferPartnerLanguages(starter, { speaks, learning });
 
     const member: CoupleMember = {
       id: generateId("m"),
       name: name.trim(),
-      speaks: partnerSpeaks,
-      learning: partnerLearning,
+      speaks: inferred.speaks,
+      learning: inferred.learning,
       role: "partner",
     };
 

@@ -21,6 +21,9 @@ import {
   saveLesson,
 } from "@/lib/server-store";
 
+/** Safety margin under Vercel's ~4.5MB request body cap. */
+export const MAX_LESSON_BODY_BYTES = 4 * 1024 * 1024;
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const coupleId = searchParams.get("coupleId");
@@ -40,7 +43,26 @@ interface IncomingSegment {
 }
 
 export async function POST(request: Request) {
-  const body = await request.json();
+  const contentLength = request.headers.get("content-length");
+  if (contentLength) {
+    const bytes = Number.parseInt(contentLength, 10);
+    if (Number.isFinite(bytes) && bytes > MAX_LESSON_BODY_BYTES) {
+      return NextResponse.json(
+        { error: "Recording too large — try shorter clips or re-record." },
+        { status: 413 },
+      );
+    }
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON body" },
+      { status: 400 },
+    );
+  }
   const {
     coupleId,
     topic,

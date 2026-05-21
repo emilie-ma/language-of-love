@@ -251,5 +251,15 @@ export function persistenceConfigured(): boolean {
   return kvConfigured() || blobConfigured();
 }
 
+/** Test-only — clears in-memory couple/lesson maps between vitest cases. */
+export function resetMemoryStoreForTests(): void {
+  const store = globalThis.__lolStore;
+  if (!store) return;
+  store.couples.clear();
+  store.inviteIndex.clear();
+  store.lessons.clear();
+  store.lessonsByCouple.clear();
+}
+
 // Uniqueness: callers must loop `while (await getCoupleByInvite(code))` before saveCouple.
 // See POST /api/couple action "create".

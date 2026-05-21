@@ -57,6 +57,10 @@ import {
   type CueTone,
   nextTone,
 } from "@/lib/prompts";
+import {
+  currentPhraseNumber,
+  phraseQueueIndex,
+} from "@/lib/record-phrase-index";
 
 
 function clampTwoLines(text: string, perLine = 42): string {
@@ -172,11 +176,11 @@ function RecordContent() {
    * - Cue queue index: phraseIndex === segments.length (0-based slot for next clip).
    * Do NOT use cueIndex, pendingSegment, or phraseQueue length for the counter.
    */
-  const currentPhraseNumber = Math.min(
+  const phraseNumber = currentPhraseNumber(
+    segments.length,
     LESSON_PHRASE_COUNT,
-    segments.length + 1,
   );
-  const phraseIndex = segments.length;
+  const phraseIndex = phraseQueueIndex(segments.length);
 
   const prefetchPhraseQueue = useCallback(async () => {
     if (!me) return;
@@ -680,13 +684,13 @@ function RecordContent() {
             </div>
           ) : isPlaceholder ? (
             <div className="cam-cue-bare-main">
-              Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT} — tap ↻ if
+              Phrase {phraseNumber} of {LESSON_PHRASE_COUNT} — tap ↻ if
               stuck
             </div>
           ) : displayCue ? (
             <div className="cam-cue-bare-stack" key={cueFadeKey}>
               <div className="cam-phrase-counter">
-                Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT}
+                Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
               </div>
               <div className="cam-cue-main-row">
                 <div className="cam-cue-bare-main">{displayCue}</div>
@@ -754,7 +758,7 @@ function RecordContent() {
         <div className="cam-bottom-min">
           {recording && (
             <div className="cam-time-pill">
-              {timeLeft}s · Phrase {currentPhraseNumber} of {LESSON_PHRASE_COUNT}
+              {timeLeft}s · Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
             </div>
           )}
 
