@@ -26,6 +26,7 @@ import {
   useCameraRecording,
 } from "@/lib/use-camera-recording";
 import { useRecordButton } from "@/lib/use-record-button";
+import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
 import {
   getMember,
   getPartner,
@@ -466,8 +467,7 @@ function RecordContent() {
             cues.length > 0
               ? cues
               : phraseQueue.map((p) => p.cue).filter(Boolean),
-          segments: payload.segments,
-          videoDataUrl: payload.segments[0]?.videoBase64,
+          segments: payload.segments.map(({ thumbnailBase64, ...seg }) => seg),
           transcript: payload.transcript,
           durationMs: payload.durationMs,
           notes,
@@ -484,8 +484,11 @@ function RecordContent() {
             : {}),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save");
+      const { ok, data } = await parseApiJson<{
+        error?: string;
+        lesson: Parameters<typeof mergeLessons>[1][0];
+      }>(res);
+      if (!ok) throw new Error(apiErrorMessage(data, "Failed to save lesson"));
       mergeLessons(state.session.coupleId, [data.lesson]);
       router.push(
         `/lessons?sent=1&partner=${encodeURIComponent(partner?.name ?? "your partner")}`,

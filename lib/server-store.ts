@@ -37,6 +37,10 @@ export function kvConfigured(): boolean {
   );
 }
 
+export function blobConfigured(): boolean {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim());
+}
+
 type KvClient = {
   get: <T>(key: string) => Promise<T | null>;
   set: (key: string, value: unknown) => Promise<unknown>;
@@ -61,6 +65,62 @@ async function getKv(): Promise<KvClient> {
   return kvClient;
 }
 
+function blobCodePath(code: string): string {
+  return `couples/code/${code}.json`;
+}
+
+function blobIdPath(coupleId: string): string {
+  return `couples/id/${coupleId}.json`;
+}
+
+async function saveCoupleBlob(session: CoupleSession): Promise<void> {
+  if (!blobConfigured()) return;
+  const { put } = await import("@vercel/blob");
+  const body = JSON.stringify(session);
+  await Promise.all([
+    put(blobCodePath(session.inviteCode), body, {
+      access: "public",
+      addRandomSuffix: false,
+      contentType: "application/json",
+    }),
+    put(blobIdPath(session.coupleId), body, {
+      access: "public",
+      addRandomSuffix: false,
+      contentType: "application/json",
+    }),
+  ]);
+}
+
+async function getCoupleBlobByCode(
+  code: string,
+): Promise<CoupleSession | undefined> {
+  if (!blobConfigured()) return undefined;
+  const { head } = await import("@vercel/blob");
+  try {
+    const meta = await head(blobCodePath(code));
+    const res = await fetch(meta.url, { cache: "no-store" });
+    if (!res.ok) return undefined;
+    return (await res.json()) as CoupleSession;
+  } catch {
+    return undefined;
+  }
+}
+
+async function getCoupleBlobById(
+  coupleId: string,
+): Promise<CoupleSession | undefined> {
+  if (!blobConfigured()) return undefined;
+  const { head } = await import("@vercel/blob");
+  try {
+    const meta = await head(blobIdPath(coupleId));
+    const res = await fetch(meta.url, { cache: "no-store" });
+    if (!res.ok) return undefined;
+    return (await res.json()) as CoupleSession;
+  } catch {
+    return undefined;
+  }
+}
+
 export function normalizeInviteCode(code: string): string {
   return code.trim().toUpperCase();
 }
@@ -73,12 +133,13 @@ export async function saveCouple(session: CoupleSession): Promise<void> {
     const kv = await getKv();
     await kv.set(`${COUPLE_PREFIX}${normalized.coupleId}`, normalized);
     await kv.set(`${INVITE_PREFIX}${inviteCode}`, normalized.coupleId);
-    return;
+  } else {
+    const store = memoryStore();
+    store.couples.set(normalized.coupleId, normalized);
+    store.inviteIndex.set(inviteCode, normalized.coupleId);
   }
 
-  const store = memoryStore();
-  store.couples.set(normalized.coupleId, normalized);
-  store.inviteIndex.set(inviteCode, normalized.coupleId);
+  await saveCoupleBlob(normalized);
 }
 
 export async function getCouple(
@@ -87,9 +148,12 @@ export async function getCouple(
   if (kvConfigured()) {
     const kv = await getKv();
     const session = await kv.get<CoupleSession>(`${COUPLE_PREFIX}${coupleId}`);
-    return session ?? undefined;
+    if (session) return session;
+  } else {
+    const fromMem = memoryStore().couples.get(coupleId);
+    if (fromMem) return fromMem;
   }
-  return memoryStore().couples.get(coupleId);
+  return getCoupleBlobById(coupleId);
 }
 
 export async function getCoupleByInvite(
@@ -101,14 +165,17 @@ export async function getCoupleByInvite(
   if (kvConfigured()) {
     const kv = await getKv();
     const coupleId = await kv.get<string>(`${INVITE_PREFIX}${normalized}`);
-    if (!coupleId) return undefined;
-    return getCouple(coupleId);
+    if (coupleId) return getCouple(coupleId);
+  } else {
+    const store = memoryStore();
+    const id = store.inviteIndex.get(normalized);
+    if (id) {
+      const fromMem = store.couples.get(id);
+      if (fromMem) return fromMem;
+    }
   }
 
-  const store = memoryStore();
-  const id = store.inviteIndex.get(normalized);
-  if (!id) return undefined;
-  return store.couples.get(id);
+  return getCoupleBlobByCode(normalized);
 }
 
 export async function saveLesson(lesson: Lesson): Promise<void> {
@@ -178,6 +245,10 @@ export function generateInviteCode(): string {
     code += chars[Math.floor(Math.random() * chars.length)];
   }
   return code;
+}
+
+export function persistenceConfigured(): boolean {
+  return kvConfigured() || blobConfigured();
 }
 
 // Uniqueness: callers must loop `while (await getCoupleByInvite(code))` before saveCouple.

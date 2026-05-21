@@ -12,6 +12,8 @@ export interface CoupleSession {
   coupleId: string;
   inviteCode: string;
   members: CoupleMember[];
+  /** Starter's email — collected at onboarding. */
+  starterEmail?: string;
   partnerEmail?: string;
   createdAt: string;
 }

@@ -4,6 +4,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import AppShell from "./components/AppShell";
 import LangGrid from "./components/LangGrid";
+import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
 import { inviteUrl, saveCoupleLocal } from "@/lib/couple-client";
 
 function isValidEmail(email: string): boolean {
@@ -12,7 +13,36 @@ function isValidEmail(email: string): boolean {
 
 type Mode = "choose" | "form" | "invite";
 type FormKind = "start" | "join";
-type FormStep = "name" | "languages";
+type StarterStep = "profile" | "teach" | "learn" | "partner";
+type JoinStep = "details";
+type FormStep = StarterStep | JoinStep;
+
+function parseInviteLinkInput(input: string): {
+  code?: string;
+  token?: string;
+} {
+  const trimmed = input.trim();
+  if (!trimmed) return {};
+  try {
+    const url = trimmed.startsWith("/")
+      ? new URL(trimmed, "https://invite.local")
+      : new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
+    const code = (
+      url.searchParams.get("code") ??
+      url.searchParams.get("join") ??
+      ""
+    )
+      .trim()
+      .toUpperCase();
+    const token = url.searchParams.get("token")?.trim();
+    return {
+      code: code.length === 6 ? code : undefined,
+      token: token || undefined,
+    };
+  } catch {
+    return {};
+  }
+}
 
 function ProgressDots({
   total,
@@ -41,13 +71,17 @@ function OnboardingInner() {
 
   const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
   const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
-  const [formStep, setFormStep] = useState<FormStep>("name");
+  const [formStep, setFormStep] = useState<FormStep>(
+    presetJoin ? "details" : "profile",
+  );
   const [name, setName] = useState("");
+  const [starterEmail, setStarterEmail] = useState("");
   const [speaks, setSpeaks] = useState("en");
   const [learning, setLearning] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
   const [inviteCode, setInviteCode] = useState(presetJoin ?? "");
   const [inviteToken, setInviteToken] = useState(presetToken);
+  const [inviteLinkPaste, setInviteLinkPaste] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = useState<{
@@ -79,7 +113,8 @@ function OnboardingInner() {
   const startKind = (k: FormKind) => {
     setKind(k);
     setMode("form");
-    setFormStep("name");
+    setFormStep(k === "join" ? "details" : "profile");
+    setError(null);
   };
 
   const sendInviteEmail = async (params: {
@@ -96,9 +131,9 @@ function OnboardingInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(params),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Could not send invite email");
+      const { ok, data } = await parseApiJson<{ error?: string }>(res);
+      if (!ok) {
+        throw new Error(apiErrorMessage(data, "Could not send invite email"));
       }
       setEmailStatus("sent");
     } catch (e) {
@@ -119,13 +154,19 @@ function OnboardingInner() {
         body: JSON.stringify({
           action: "create",
           name,
+          starterEmail: starterEmail.trim(),
           speaks,
           learning,
           partnerEmail: partnerEmail.trim(),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not create couple");
+      const { ok, data } = await parseApiJson<{
+        error?: string;
+        memberId: string;
+        session: Parameters<typeof saveCoupleLocal>[0]["session"];
+        inviteToken?: string | null;
+      }>(res);
+      if (!ok) throw new Error(apiErrorMessage(data, "Could not create couple"));
       saveCoupleLocal(
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
@@ -163,12 +204,15 @@ function OnboardingInner() {
           inviteCode: inviteCode.trim().toUpperCase(),
           inviteToken: inviteToken.trim() || undefined,
           name,
-          speaks,
-          learning,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Could not join");
+      const { ok, data } = await parseApiJson<{
+        error?: string;
+        memberId: string;
+        session: Parameters<typeof saveCoupleLocal>[0]["session"];
+        inviteToken?: string | null;
+      }>(res);
+      if (!ok) throw new Error(apiErrorMessage(data, "Could not join"));
       saveCoupleLocal(
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
@@ -368,8 +412,16 @@ function OnboardingInner() {
   }
 
   const isJoin = kind === "join";
-  const totalSteps = 2;
-  const currentStep = formStep === "name" ? 0 : 1;
+  const totalSteps = isJoin ? 1 : 4;
+  const currentStep = isJoin
+    ? 0
+    : formStep === "profile"
+      ? 0
+      : formStep === "teach"
+        ? 1
+        : formStep === "learn"
+          ? 2
+          : 3;
   const title = isJoin ? (
     <>
       Join your <em>partner</em>
@@ -381,16 +433,28 @@ function OnboardingInner() {
   );
 
   const normalizedInvite = inviteCode.trim().toUpperCase();
-  const emailValid = isValidEmail(partnerEmail);
-  const canAdvanceFromName =
+  const myEmailValid = isValidEmail(starterEmail);
+  const partnerEmailValid = isValidEmail(partnerEmail);
+  const canJoin =
     name.trim().length > 0 &&
-    (isJoin ? normalizedInvite.length === 6 : emailValid);
-  const canSubmit =
+    (normalizedInvite.length === 6 || Boolean(inviteToken.trim()));
+  const canAdvanceProfile =
+    name.trim().length > 0 && myEmailValid;
+  const canAdvanceTeach = Boolean(speaks);
+  const canAdvanceLearn = Boolean(learning);
+  const canCreate =
     !loading &&
     name.trim().length > 0 &&
+    myEmailValid &&
     Boolean(learning) &&
     Boolean(speaks) &&
-    (isJoin ? normalizedInvite.length === 6 : emailValid);
+    partnerEmailValid;
+
+  const applyInviteLinkPaste = () => {
+    const parsed = parseInviteLinkInput(inviteLinkPaste);
+    if (parsed.code) setInviteCode(parsed.code);
+    if (parsed.token) setInviteToken(parsed.token);
+  };
 
   return (
     <AppShell hideNav>
@@ -398,9 +462,16 @@ function OnboardingInner() {
         <button
           type="button"
           className="back-link"
-          onClick={() =>
-            formStep === "languages" ? setFormStep("name") : setMode("choose")
-          }
+          onClick={() => {
+            if (isJoin) {
+              setMode("choose");
+              return;
+            }
+            if (formStep === "partner") setFormStep("learn");
+            else if (formStep === "learn") setFormStep("teach");
+            else if (formStep === "teach") setFormStep("profile");
+            else setMode("choose");
+          }}
         >
           ← Back
         </button>
@@ -414,7 +485,7 @@ function OnboardingInner() {
             : "Tell us about you — your partner can join next."}
         </p>
 
-        {formStep === "name" && (
+        {isJoin && formStep === "details" && (
           <>
             <input
               className="text-input-field"
@@ -423,78 +494,140 @@ function OnboardingInner() {
               onChange={(e) => setName(e.target.value)}
               autoFocus
             />
-
-            {isJoin && (
-              <input
-                className="text-input-field"
-                style={{ marginTop: 12 }}
-                placeholder="Invite code (6 characters)"
-                value={inviteCode}
-                maxLength={6}
-                autoCapitalize="characters"
-                spellCheck={false}
-                onChange={(e) =>
-                  setInviteCode(e.target.value.trim().toUpperCase())
-                }
-              />
-            )}
-
-            {!isJoin && (
-              <input
-                className="text-input-field"
-                style={{ marginTop: 12 }}
-                placeholder="Partner's email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                value={partnerEmail}
-                onChange={(e) => setPartnerEmail(e.target.value)}
-              />
-            )}
-
+            <input
+              className="text-input-field"
+              style={{ marginTop: 12 }}
+              placeholder="Invite code (6 characters)"
+              value={inviteCode}
+              maxLength={6}
+              autoCapitalize="characters"
+              spellCheck={false}
+              onChange={(e) =>
+                setInviteCode(e.target.value.trim().toUpperCase())
+              }
+            />
+            <input
+              className="text-input-field"
+              style={{ marginTop: 12 }}
+              placeholder="Or paste full invite link (optional)"
+              value={inviteLinkPaste}
+              onChange={(e) => setInviteLinkPaste(e.target.value)}
+              onBlur={applyInviteLinkPaste}
+            />
+            <p className="invite-code-hint" style={{ marginTop: 8 }}>
+              Your languages are set from your partner&apos;s profile — no need
+              to pick them here.
+            </p>
             {error && <p className="form-error">{error}</p>}
-
             <button
               type="button"
               className="onboarding-btn"
               style={{ marginTop: 16 }}
-              disabled={!canAdvanceFromName}
-              onClick={() => setFormStep("languages")}
+              disabled={!canJoin || loading}
+              onClick={() => {
+                applyInviteLinkPaste();
+                void joinCouple();
+              }}
+            >
+              {loading ? "Joining…" : "Join couple →"}
+            </button>
+          </>
+        )}
+
+        {!isJoin && formStep === "profile" && (
+          <>
+            <input
+              className="text-input-field"
+              placeholder="Your name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              autoFocus
+            />
+            <input
+              className="text-input-field"
+              style={{ marginTop: 12 }}
+              placeholder="Your email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={starterEmail}
+              onChange={(e) => setStarterEmail(e.target.value)}
+            />
+            {error && <p className="form-error">{error}</p>}
+            <button
+              type="button"
+              className="onboarding-btn"
+              style={{ marginTop: 16 }}
+              disabled={!canAdvanceProfile}
+              onClick={() => setFormStep("teach")}
             >
               Next →
             </button>
           </>
         )}
 
-        {formStep === "languages" && (
+        {!isJoin && formStep === "teach" && (
           <>
             <div className="section-label" style={{ marginTop: 12 }}>
               Language I teach my partner
             </div>
             <LangGrid value={speaks} onChange={setSpeaks} />
+            {error && <p className="form-error">{error}</p>}
+            <button
+              type="button"
+              className="onboarding-btn"
+              style={{ marginTop: 16 }}
+              disabled={!canAdvanceTeach}
+              onClick={() => setFormStep("learn")}
+            >
+              Next →
+            </button>
+          </>
+        )}
 
-            <div className="section-label" style={{ marginTop: 20 }}>
-              Language I want to learn
+        {!isJoin && formStep === "learn" && (
+          <>
+            <div className="section-label" style={{ marginTop: 12 }}>
+              Language I want to learn from my partner
             </div>
             <LangGrid
               value={learning}
               onChange={setLearning}
               exclude={[speaks]}
             />
-
             {error && <p className="form-error">{error}</p>}
-
             <button
               type="button"
               className="onboarding-btn"
-              disabled={!canSubmit}
-              onClick={isJoin ? joinCouple : createCouple}
+              style={{ marginTop: 16 }}
+              disabled={!canAdvanceLearn}
+              onClick={() => setFormStep("partner")}
             >
-              {loading
-                ? "Saving…"
-                : isJoin
-                  ? "Join couple →"
-                  : "Create & get invite →"}
+              Next →
+            </button>
+          </>
+        )}
+
+        {!isJoin && formStep === "partner" && (
+          <>
+            <input
+              className="text-input-field"
+              placeholder="Partner's email"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={partnerEmail}
+              onChange={(e) => setPartnerEmail(e.target.value)}
+            />
+            {error && <p className="form-error">{error}</p>}
+            <button
+              type="button"
+              className="onboarding-btn"
+              style={{ marginTop: 16 }}
+              disabled={!canCreate}
+              onClick={createCouple}
+            >
+              {loading ? "Creating…" : "Create & send invite →"}
             </button>
           </>
         )}

@@ -47,10 +47,14 @@ export interface RecordedPayload {
   recognitionSupported: boolean;
 }
 
-const MAX_TOTAL_SECONDS = 45;
+const MAX_TOTAL_SECONDS = 32;
+/** Per-segment cap — keeps base64 payload under Vercel's ~4.5MB body limit. */
+const MAX_SEGMENT_SECONDS = 8;
 /** Hard ceiling — each lesson is exactly four phrases. */
 const MAX_SEGMENTS = 4;
 const TARGET_SEGMENTS = 4;
+const VIDEO_BITS_PER_SECOND = 500_000;
+const AUDIO_BITS_PER_SECOND = 64_000;
 const MAX_SR_RESTARTS = 5;
 const SR_TAIL_MS = 180;
 
@@ -252,7 +256,12 @@ export function useCameraRecording(
     setStatus("requesting");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        video: {
+          facingMode: "user",
+          width: { ideal: 640, max: 854 },
+          height: { ideal: 480, max: 480 },
+          frameRate: { ideal: 24, max: 30 },
+        },
         audio: true,
       });
       mediaRef.current = stream;
@@ -406,7 +415,7 @@ export function useCameraRecording(
       ctx.translate(w, 0);
       ctx.scale(-1, 1);
       ctx.drawImage(v, 0, 0, w, h);
-      return canvas.toDataURL("image/jpeg", 0.6);
+      return canvas.toDataURL("image/jpeg", 0.45);
     } catch {
       return undefined;
     }
@@ -427,7 +436,13 @@ export function useCameraRecording(
   useEffect(() => {
     if (status !== "recording") return;
     const id = window.setInterval(() => {
-      setSeconds((s) => s + 1);
+      setSeconds((s) => {
+        const nextSeg = s + 1;
+        if (nextSeg >= MAX_SEGMENT_SECONDS) {
+          endSegment();
+        }
+        return nextSeg;
+      });
       setTotalSeconds((t) => {
         const next = t + 1;
         if (next >= MAX_TOTAL_SECONDS) {
@@ -468,7 +483,11 @@ export function useCameraRecording(
         : MediaRecorder.isTypeSupported("video/webm")
           ? "video/webm"
           : "video/mp4";
-      const recorder = new MediaRecorder(mediaRef.current, { mimeType: mime });
+      const recorder = new MediaRecorder(mediaRef.current, {
+        mimeType: mime,
+        videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+        audioBitsPerSecond: AUDIO_BITS_PER_SECOND,
+      });
       recorderRef.current = recorder;
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);

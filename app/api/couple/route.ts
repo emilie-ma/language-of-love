@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { CoupleMember, CoupleSession, Lesson } from "@/lib/types";
 import {
+  blobConfigured,
   generateId,
   generateInviteCode,
   getCouple,
@@ -8,6 +9,7 @@ import {
   kvConfigured,
   listLessonsByKind,
   normalizeInviteCode,
+  persistenceConfigured,
   saveCouple,
   saveLesson,
 } from "@/lib/server-store";
@@ -25,18 +27,8 @@ function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-function storageUnavailableResponse() {
-  return NextResponse.json(
-    {
-      error:
-        "Couple storage is not configured. On Vercel, redeploy the app or set COUPLE_INVITE_SECRET. For shared lessons, add Upstash Redis / Vercel KV.",
-    },
-    { status: 503 },
-  );
-}
-
 function storageAvailable(): boolean {
-  return kvConfigured() || inviteTokensAvailable();
+  return persistenceConfigured() || inviteTokensAvailable();
 }
 
 async function resolveSessionByInvite(
@@ -93,7 +85,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Couple storage is not configured on this server. Share the full invite link (not just the code).",
+          "Couple storage is not configured. Add Vercel Blob, Upstash Redis, or use the full invite link from your partner.",
       },
       { status: 503 },
     );
@@ -103,15 +95,26 @@ export async function POST(request: Request) {
   const action = body.action as string;
 
   if (action === "create") {
-    const { name, speaks, learning, partnerEmail } = body as {
-      name: string;
-      speaks: string;
-      learning: string;
-      partnerEmail?: string;
-    };
+    const { name, speaks, learning, partnerEmail, starterEmail, email } =
+      body as {
+        name: string;
+        speaks: string;
+        learning: string;
+        partnerEmail?: string;
+        starterEmail?: string;
+        email?: string;
+      };
 
-    const email = partnerEmail?.trim() ?? "";
-    if (!email || !isValidEmail(email)) {
+    const myEmail = (starterEmail ?? email)?.trim() ?? "";
+    if (!myEmail || !isValidEmail(myEmail)) {
+      return NextResponse.json(
+        { error: "Your email is required" },
+        { status: 400 },
+      );
+    }
+
+    const partnerAddr = partnerEmail?.trim() ?? "";
+    if (!partnerAddr || !isValidEmail(partnerAddr)) {
       return NextResponse.json(
         { error: "Partner email is required" },
         { status: 400 },
@@ -136,7 +139,8 @@ export async function POST(request: Request) {
       coupleId: generateId("c"),
       inviteCode,
       members: [member],
-      partnerEmail: email,
+      starterEmail: myEmail,
+      partnerEmail: partnerAddr,
       createdAt: new Date().toISOString(),
     };
 
@@ -151,8 +155,8 @@ export async function POST(request: Request) {
       inviteCode: string;
       inviteToken?: string;
       name: string;
-      speaks: string;
-      learning: string;
+      speaks?: string;
+      learning?: string;
     };
 
     const normalizedCode = normalizeInviteCode(inviteCode);
@@ -168,13 +172,11 @@ export async function POST(request: Request) {
       inviteToken?.trim(),
     );
     if (!existing) {
-      return NextResponse.json(
-        {
-          error:
-            "Code not found — ask your partner to send a new invite link or double-check the code.",
-        },
-        { status: 404 },
-      );
+      const hint =
+        kvConfigured() || blobConfigured()
+          ? "Code not found — double-check the code or paste the full invite link from your partner."
+          : "Code not found — open the full invite link your partner sent (code-only join needs shared storage on the server).";
+      return NextResponse.json({ error: hint }, { status: 404 });
     }
     if (existing.members.length >= 2) {
       return NextResponse.json(
@@ -183,11 +185,26 @@ export async function POST(request: Request) {
       );
     }
 
+    const starter = existing.members.find((m) => m.role === "starter");
+    if (!starter) {
+      return NextResponse.json(
+        { error: "Invalid couple session — ask your partner to send a new invite." },
+        { status: 400 },
+      );
+    }
+
+    const partnerSpeaks = speaks?.trim()
+      ? normalizeLangCode(speaks)
+      : normalizeLangCode(starter.learning);
+    const partnerLearning = learning?.trim()
+      ? normalizeLangCode(learning)
+      : normalizeLangCode(starter.speaks);
+
     const member: CoupleMember = {
       id: generateId("m"),
       name: name.trim(),
-      speaks: normalizeLangCode(speaks),
-      learning: normalizeLangCode(learning),
+      speaks: partnerSpeaks,
+      learning: partnerLearning,
       role: "partner",
     };
 
@@ -197,8 +214,8 @@ export async function POST(request: Request) {
     };
     await saveCouple(session);
 
-    const starter = session.members.find((m) => m.role === "starter");
-    if (starter) await ensureStarterLesson(session, starter);
+    const starterMember = session.members.find((m) => m.role === "starter");
+    if (starterMember) await ensureStarterLesson(session, starterMember);
 
     const nextInviteToken = signInviteToken(session);
     return NextResponse.json({

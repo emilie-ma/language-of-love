@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { UserCoupleState } from "./types";
+import { parseApiJson } from "./api-response";
 import { getStoredCouple, saveCoupleLocal } from "./couple-client";
 
 async function refreshCoupleSession(
@@ -11,8 +12,10 @@ async function refreshCoupleSession(
     const res = await fetch(
       `/api/couple?coupleId=${encodeURIComponent(state.session.coupleId)}`,
     );
-    if (!res.ok) return null;
-    const data = (await res.json()) as { session: UserCoupleState["session"] };
+    const { ok, data } = await parseApiJson<{
+      session: UserCoupleState["session"];
+    }>(res);
+    if (!ok) return null;
     if (data.session.members.length <= state.session.members.length) {
       return null;
     }
