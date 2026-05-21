@@ -65,7 +65,7 @@ export async function POST(request: Request) {
       </div>
       <p style="font-size: 15px;">Tap below to join — your welcome lesson will be waiting.</p>
       <p style="margin: 24px 0;">
-        <a href="${link}" style="display: inline-block; padding: 14px 24px; background: #E8927C; color: #FFFFFF; text-decoration: none; border-radius: 20px; font-weight: 600;">Join ${starterName}</a>
+        <a href="${link}" style="display: inline-block; padding: 14px 24px; background: #007AFF; color: #FFFFFF; text-decoration: none; border-radius: 12px; font-weight: 600;">Join ${starterName}</a>
       </p>
       <p style="font-size: 13px; color: #8B8378;">Or paste this link: ${link}</p>
     </div>

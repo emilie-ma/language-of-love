@@ -1,6 +1,6 @@
 "use client";
 
-import { LANGUAGES } from "@/lib/languages";
+import { SUPPORTED_LANGUAGES } from "@/lib/languages";
 
 export default function LangGrid({
   value,
@@ -11,9 +11,7 @@ export default function LangGrid({
   onChange: (code: string) => void;
   exclude?: string[];
 }) {
-  const options = LANGUAGES.filter(
-    (l) => !exclude.includes(l.code) && l.code !== "zh",
-  );
+  const options = SUPPORTED_LANGUAGES.filter((l) => !exclude.includes(l.code));
   return (
     <div className="onboarding-langs lang-grid-compact">
       {options.map((l) => (

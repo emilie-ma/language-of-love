@@ -46,7 +46,7 @@ import {
   setChineseVariant,
 } from "@/lib/chinese";
 import {
-  RECORD_LANGUAGES,
+  SUPPORTED_LANGUAGES,
   chineseVariantFromLang,
   isRecordLangSelected,
   langName,
@@ -1017,7 +1017,7 @@ function RecordContent() {
               .
             </p>
             <div className="lang-chips lang-chips-full">
-              {RECORD_LANGUAGES.map((lang) => (
+              {SUPPORTED_LANGUAGES.map((lang) => (
                 <button
                   key={lang.code}
                   type="button"

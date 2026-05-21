@@ -21,4 +21,12 @@ describe("pickStaticBatch", () => {
     const batch = pickStaticBatch("fr", "en", LESSON_PHRASE_COUNT);
     expect(batch).toHaveLength(LESSON_PHRASE_COUNT);
   });
+
+  it("returns Hindi cues for hi partner language", () => {
+    const batch = pickStaticBatch("hi", "en", 4);
+    expect(batch).toHaveLength(4);
+    for (const item of batch) {
+      expect(item.cue).toMatch(/[\u0900-\u097F]/);
+    }
+  });
 });

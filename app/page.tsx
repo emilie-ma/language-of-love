@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useState } from "react";
 import AppShell from "./components/AppShell";
 import LangGrid from "./components/LangGrid";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
@@ -90,25 +90,10 @@ function OnboardingInner() {
     token?: string | null;
   } | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [emailStatus, setEmailStatus] = useState<
     "idle" | "sending" | "sent" | "manual" | "error"
   >("idle");
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [autoRedirectIn, setAutoRedirectIn] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (autoRedirectIn === null) return;
-    if (autoRedirectIn <= 0) {
-      router.push("/record");
-      return;
-    }
-    const id = window.setTimeout(
-      () => setAutoRedirectIn((n) => (n ?? 0) - 1),
-      1000,
-    );
-    return () => clearTimeout(id);
-  }, [autoRedirectIn, router]);
 
   const startKind = (k: FormKind) => {
     setKind(k);
@@ -269,7 +254,6 @@ function OnboardingInner() {
   }
 
   if (mode === "invite" && createdInvite) {
-    const link = inviteUrl(createdInvite.code, createdInvite.token);
     const handleCopyCode = async () => {
       try {
         await navigator.clipboard.writeText(createdInvite.code);
@@ -279,142 +263,46 @@ function OnboardingInner() {
       setCopiedCode(true);
       window.setTimeout(() => setCopiedCode(false), 2000);
     };
-    const handleCopyLink = async () => {
-      try {
-        await navigator.clipboard.writeText(link);
-      } catch {
-        // ignore
-      }
-      setCopiedLink(true);
-      if (autoRedirectIn === null) setAutoRedirectIn(5);
-      window.setTimeout(() => setCopiedLink(false), 2000);
-    };
-    const handleShare = async () => {
-      const nav = navigator as Navigator & {
-        share?: (data: ShareData) => Promise<void>;
-      };
-      if (nav.share) {
-        try {
-          await nav.share({
-            title: "Language of Love",
-            text: `Join me on Language of Love — code ${createdInvite.code}`,
-            url: link,
-          });
-          if (autoRedirectIn === null) setAutoRedirectIn(5);
-        } catch {
-          // user cancelled — fine
-        }
-      } else {
-        await handleCopyLink();
-      }
-    };
-    const handleResendEmail = () => {
-      void sendInviteEmail({
-        to: partnerEmail.trim(),
-        starterName: name.trim(),
-        code: createdInvite.code,
-        link,
-      });
-    };
     return (
       <AppShell hideNav>
-        <div className="onboarding page-pad">
-          <h1>
-            Invite <em>your person</em>
-          </h1>
-          <p>
-            Share your code or link — as soon as they join, your welcome lesson
-            is waiting for them.
-          </p>
-
+        <div className="onboarding page-pad invite-minimal">
           {emailStatus === "sent" && (
-            <p className="invite-email-status success">
+            <p className="invite-email-status success subtle">
               Invite sent to {partnerEmail.trim()}
             </p>
           )}
           {emailStatus === "sending" && (
-            <p className="invite-email-status">Sending invite email…</p>
-          )}
-          {emailStatus === "manual" && (
-            <p className="invite-email-status info">
-              Share your code or link below — automatic email isn&apos;t set up
-              yet.
-            </p>
+            <p className="invite-email-subtle">Sending invite email…</p>
           )}
           {emailStatus === "error" && (
-            <div className="invite-email-status error">
-              <p>{emailError ?? "Could not send email"}</p>
-              <button
-                type="button"
-                className="copy-btn"
-                onClick={handleResendEmail}
-              >
-                Resend email
-              </button>
-            </div>
+            <p className="invite-email-subtle invite-email-error">
+              {emailError ?? "Could not send email"}
+            </p>
           )}
 
           <div className="invite-code-card">
-            <div className="section-label">Your invite code</div>
             <div className="invite-code-hero">{createdInvite.code}</div>
-            <p className="invite-code-hint">
-              Or send them the code: {createdInvite.code}
-            </p>
           </div>
 
-          <div className="invite-action-row">
-            <button type="button" className="copy-btn" onClick={handleCopyCode}>
-              {copiedCode ? "Copied!" : "Copy code"}
-            </button>
-            <button type="button" className="copy-btn" onClick={handleCopyLink}>
-              {copiedLink ? "Copied!" : "Copy link"}
-            </button>
-          </div>
-          <div className="invite-action-row">
-            <button
-              type="button"
-              className="copy-btn primary"
-              onClick={handleShare}
-            >
-              Share invite
-            </button>
-          </div>
-
-          {autoRedirectIn !== null ? (
-            <div className="redirect-tip">
-              <p>
-                Recording space in {Math.max(0, autoRedirectIn)}s
-              </p>
-              <div className="invite-action-row">
-                <button
-                  type="button"
-                  className="copy-btn"
-                  onClick={() => setAutoRedirectIn(null)}
-                >
-                  Stay here
-                </button>
-                <button
-                  type="button"
-                  className="copy-btn primary"
-                  onClick={() => router.push("/record")}
-                >
-                  Go now →
-                </button>
-              </div>
-            </div>
-          ) : (
-            <button
-              type="button"
-              className="onboarding-btn"
-              onClick={() => router.push("/record")}
-            >
-              Record their first lesson →
-            </button>
-          )}
           <button
             type="button"
-            className="btn-secondary cta-secondary"
-            style={{ marginTop: 10 }}
+            className="onboarding-btn invite-copy-btn"
+            onClick={handleCopyCode}
+          >
+            {copiedCode ? "Copied!" : "Copy code"}
+          </button>
+
+          <button
+            type="button"
+            className="invite-secondary-link"
+            onClick={() => router.push("/record")}
+          >
+            Record their first lesson →
+          </button>
+
+          <button
+            type="button"
+            className="invite-text-link"
             onClick={() => router.push("/lessons")}
           >
             Go to lessons

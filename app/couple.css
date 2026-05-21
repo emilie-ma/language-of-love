@@ -38,7 +38,7 @@
   text-decoration: none;
   font-size: 15px;
 }
-.cta-primary { background: var(--peach); color: white; border: none; }
+.cta-primary { background: var(--accent, #007aff); color: white; border: none; }
 .cta-secondary {
   background: var(--warm-beige);
   color: var(--text-dark);
@@ -66,22 +66,68 @@
   border-radius: var(--radius-sm);
 }
 .invite-code-card {
-  margin: 20px 0;
-  padding: 28px 24px;
+  margin: 24px 0;
+  padding: 36px 24px;
   background: var(--card-bg, #ffffff);
-  border-radius: var(--card-radius, 20px);
-  box-shadow: var(--card-shadow, 0 1px 2px rgba(20, 14, 8, 0.04),
-    0 8px 24px rgba(20, 14, 8, 0.05));
+  border-radius: var(--card-radius, 16px);
+  box-shadow: var(--card-shadow, 0 1px 3px rgba(0, 0, 0, 0.08));
   text-align: center;
 }
 .invite-code-hero {
   font-family: ui-monospace, "SF Mono", "Menlo", monospace;
-  font-size: 36px;
+  font-size: 42px;
   font-weight: 700;
   letter-spacing: 0.35em;
-  color: var(--text-primary, #15110d);
-  margin: 12px 0 0;
+  color: var(--text-primary, #1d1d1f);
+  margin: 0;
   padding-left: 0.35em;
+}
+.invite-minimal {
+  justify-content: center;
+  text-align: center;
+  padding-top: 72px;
+}
+.invite-email-status.success.subtle {
+  background: transparent;
+  border: none;
+  padding: 0;
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--text-mid);
+}
+.invite-email-subtle {
+  font-size: 13px;
+  color: var(--text-mid);
+  margin: 0 0 20px;
+}
+.invite-email-error {
+  color: #c45c4a;
+}
+.invite-copy-btn {
+  margin-top: 0;
+}
+.invite-secondary-link {
+  margin-top: 16px;
+  width: 100%;
+  padding: 12px;
+  background: transparent;
+  border: none;
+  color: var(--accent, #007aff);
+  font-size: 15px;
+  font-weight: 500;
+  cursor: pointer;
+  font-family: inherit;
+}
+.invite-text-link {
+  margin-top: 20px;
+  background: none;
+  border: none;
+  color: var(--text-mid);
+  font-size: 13px;
+  cursor: pointer;
+  font-family: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 .invite-code-hint {
   font-size: 13px;
@@ -135,7 +181,7 @@
   text-align: left;
   font-family: inherit;
 }
-.choice-card.selected { border-color: var(--peach); background: var(--peach-light); }
+.choice-card.selected { border-color: var(--accent); background: var(--accent-light); }
 .choice-card .emoji { font-size: 28px; }
 .choice-card h3 { font-size: 16px; margin-top: 8px; }
 .choice-card p { font-size: 12px; color: var(--text-mid); margin-top: 4px; }
@@ -155,7 +201,7 @@
   text-align: left;
   font-family: inherit;
 }
-.topic-chip.selected { border-color: var(--peach); background: var(--peach-light); }
+.topic-chip.selected { border-color: var(--accent); background: var(--accent-light); }
 .topic-chip .emoji { font-size: 22px; }
 .topic-chip .label { font-weight: 600; font-size: 14px; margin-top: 6px; display: block; }
 
@@ -219,7 +265,7 @@
   cursor: pointer;
   font-family: inherit;
 }
-.btn-practice { background: var(--peach); color: white; }
+.btn-practice { background: var(--accent); color: white; }
 .btn-watch { background: var(--warm-beige); color: var(--text-dark); }
 
 .practice-header { padding: 20px; }
@@ -232,7 +278,7 @@
 }
 .progress-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--peach), #e85a8a);
+  background: linear-gradient(90deg, var(--accent), #0056b3);
   transition: width 0.3s;
 }
 
@@ -575,7 +621,7 @@
   border-radius: 50%;
   background: var(--border);
 }
-.progress-dot.filled { background: var(--peach); }
+  .progress-dot.filled { background: var(--accent); }
 
 .invite-action-row {
   display: flex;
@@ -584,9 +630,9 @@
 }
 .invite-action-row .copy-btn { flex: 1; }
 .copy-btn.primary {
-  background: var(--peach);
+  background: var(--accent);
   color: white;
-  border-color: var(--peach);
+  border-color: var(--accent);
 }
 
 .redirect-tip {

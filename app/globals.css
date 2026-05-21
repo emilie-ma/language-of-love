@@ -1,8 +1,27 @@
 @import "tailwindcss";
 
+:root {
+  --apple-bg: #f5f5f7;
+  --apple-bg-alt: #fbfbfd;
+  --apple-text: #1d1d1f;
+  --apple-text-secondary: #86868b;
+  --apple-text-tertiary: #aeaeb2;
+  --apple-accent: #007aff;
+  --apple-accent-light: #e8f2ff;
+  --apple-border: #d2d2d7;
+  --apple-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --apple-radius: 16px;
+  --apple-radius-sm: 12px;
+}
+
 html,
 body {
   margin: 0;
   padding: 0;
   min-height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    sans-serif;
+  background: var(--apple-bg);
+  color: var(--apple-text);
+  -webkit-font-smoothing: antialiased;
 }

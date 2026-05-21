@@ -3,17 +3,16 @@
  * type-driven hierarchy, white rounded cards with soft shadows. */
 
 :root {
-  --bg-journal: #F4F2EE;
+  --bg-journal: #F5F5F7;
   --card-bg: #FFFFFF;
-  --card-shadow: 0 1px 2px rgba(20, 14, 8, 0.04),
-    0 8px 24px rgba(20, 14, 8, 0.05);
-  --card-shadow-hover: 0 2px 4px rgba(20, 14, 8, 0.06),
-    0 12px 32px rgba(20, 14, 8, 0.07);
-  --text-primary: #15110D;
-  --text-muted: #8B8378;
-  --text-faint: #B5AFA5;
+  --card-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --card-shadow-hover: 0 2px 6px rgba(0, 0, 0, 0.1),
+    0 8px 20px rgba(0, 0, 0, 0.06);
+  --text-primary: #1D1D1F;
+  --text-muted: #86868B;
+  --text-faint: #AEAEB2;
   --pill-radius: 999px;
-  --card-radius: 20px;
+  --card-radius: 16px;
 }
 
 /* Journal page background — applied to the `.page` div directly. */
@@ -157,8 +156,8 @@
   background: #C9A227;
 }
 .journal-practice-dot.cta {
-  border-color: #C44A6A;
-  background: #E85A8A;
+  border-color: #007AFF;
+  background: #007AFF;
 }
 .journal-status-line {
   font-size: 12px;
@@ -172,7 +171,7 @@
   color: #9a7b1a;
 }
 .journal-status-line.cta {
-  color: #C44A6A;
+  color: #007AFF;
   font-weight: 600;
 }
 
@@ -275,11 +274,11 @@
   background: var(--text-faint);
   flex-shrink: 0;
 }
-.journal-status.unread { color: #C44A6A; font-weight: 600; }
-.journal-status.unread .dot { background: #E85A8A; }
+.journal-status.unread { color: #007AFF; font-weight: 600; }
+.journal-status.unread .dot { background: #007AFF; }
 .journal-status.played .dot { background: #5CC88A; }
-.journal-status.new { color: #C44A6A; font-weight: 600; }
-.journal-status.new .dot { background: #E85A8A; }
+.journal-status.new { color: #007AFF; font-weight: 600; }
+.journal-status.new .dot { background: #007AFF; }
 .journal-status.sent .dot { background: #8B8378; }
 .journal-from {
   margin: 6px 0 0;
@@ -292,8 +291,8 @@
   margin-bottom: 12px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--peach-light);
-  color: var(--text-dark);
+  background: var(--accent-light, #e8f2ff);
+  color: var(--text-dark, #1d1d1f);
   font-size: 14px;
   font-weight: 600;
 }

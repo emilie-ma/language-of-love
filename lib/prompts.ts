@@ -24,19 +24,9 @@ import {
   type ChineseVariant,
 } from "./chinese";
 
-export type LangCode =
-  | "en"
-  | "es"
-  | "fr"
-  | "ko"
-  | "zh"
-  | "ru"
-  | "ja"
-  | "pt"
-  | "de"
-  | "it";
+export type LangCode = string;
 
-export type PhraseEntry = Partial<Record<LangCode, string>> & { tone?: CueTone };
+export type PhraseEntry = Partial<Record<string, string>> & { tone?: CueTone };
 
 /** ~8–18 word phrases — tender, everyday couple talk, playful planning. */
 export const PHRASE_POOL: PhraseEntry[] = [
@@ -53,6 +43,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Ich liebe dich jeden Tag ein bisschen mehr",
     it: "Ti amo di più ogni giorno che passiamo insieme",
     ru: "Я люблю тебя с каждым днём, который мы проводим вместе",
+    hi: "हम साथ रहते हैं, हर दिन मैं तुमसे और प्यार करता हूँ",
   },
   {
     tone: "tender",
@@ -66,6 +57,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Du machst mich glücklich, nur weil du du bist",
     it: "Mi rendi felice solo per il fatto che sei te stesso",
     ru: "Ты делаешь меня по-настоящему счастливым просто тем, кто ты есть",
+    hi: "तुम बस अपने जैसे होने से ही मुझे बहुत खुश कर देते हो",
   },
   {
     tone: "tender",
@@ -106,6 +98,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Wie war dein Tag? Ich will alles darüber hören",
     it: "Com'è andata la tua giornata? Voglio sentire tutto",
     ru: "Как прошёл твой день? Я хочу услышать об этом всё",
+    hi: "आज तुम्हारा दिन कैसा रहा? मैं सब कुछ सुनना चाहता हूँ",
   },
   {
     tone: "conversational",
@@ -119,6 +112,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Hast du schon zu Mittag gegessen? Erzähl mir, was du hattest",
     it: "Hai già pranzato? Dimmi cosa hai mangiato oggi",
     ru: "Ты уже пообедал? Расскажи, что ты ел сегодня",
+    hi: "क्या तुमने दोपहर का खाना खाया? मुझे बताओ आज तुमने क्या खाया",
   },
   {
     tone: "conversational",
@@ -132,6 +126,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Was machst du gerade? Ich bin neugierig",
     it: "Cosa stai facendo adesso? Sono curioso",
     ru: "Что ты сейчас делаешь? Мне интересно",
+    hi: "अभी तुम क्या कर रहे हो? मुझे जानना है",
   },
   {
     tone: "conversational",
@@ -145,6 +140,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Ich habe dich heute vermisst — was hat dich so beschäftigt?",
     it: "Mi sei mancato oggi — cosa ti ha tenuto così occupato?",
     ru: "Я скучал по тебе сегодня — чем ты так занят?",
+    hi: "आज तुम्हारी बहुत याद आई — तुम इतने व्यस्त क्यों थे?",
   },
   {
     tone: "conversational",
@@ -158,6 +154,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Bist du müde? Du solltest bald ausruhen, wenn du kannst",
     it: "Sei stanco? Dovresti riposarti presto se puoi",
     ru: "Ты устал? Тебе стоит отдохнуть, если можешь",
+    hi: "क्या तुम थके हुए हो? अगर हो सके तो जल्दी आराम कर लो",
   },
   {
     tone: "conversational",
@@ -171,6 +168,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Was hat dich heute zum Lachen gebracht? Erzähl mir die Geschichte",
     it: "Cosa ti ha fatto ridere oggi? Voglio sentire quella storia",
     ru: "Что заставило тебя смеяться сегодня? Хочу услышать эту историю",
+    hi: "आज तुम्हें किस बात पर हँसी आई? वो कहानी सुनाना",
   },
   {
     tone: "conversational",
@@ -211,6 +209,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Lass uns etwas Lustiges für dieses Wochenende planen",
     it: "Organizziamo qualcosa di divertente per questo weekend insieme",
     ru: "Давай спланируем что-то весёлое на эти выходные вместе",
+    hi: "चलो इस वीकेंड कुछ मज़ेदार प्लान करते हैं, साथ में",
   },
   {
     tone: "playful",
@@ -250,6 +249,7 @@ export const PHRASE_POOL: PhraseEntry[] = [
     de: "Was möchtest du heute Abend essen? Ich bin offen für Ideen",
     it: "Cosa vuoi per cena stasera? Sono aperto a idee",
     ru: "Что хочешь на ужин сегодня? Я открыт к идеям",
+    hi: "आज रात के खाने में क्या खाना चाहोगे? मैं किसी भी आइडिया के लिए तैयार हूँ",
   },
   {
     tone: "conversational",
@@ -442,24 +442,10 @@ export const INSPO_SEEDS: readonly string[] = [
   "What's one small thing I could do for you this week?",
 ];
 
-export function normalizeLangCode(code: string | undefined): LangCode {
+export function normalizeLangCode(code: string | undefined): string {
   const norm = normalizeLang(code);
   if (norm === "zh-CN" || norm === "zh-TW") return "zh";
-  if (
-    norm === "en" ||
-    norm === "es" ||
-    norm === "fr" ||
-    norm === "ko" ||
-    norm === "zh" ||
-    norm === "ru" ||
-    norm === "ja" ||
-    norm === "pt" ||
-    norm === "de" ||
-    norm === "it"
-  ) {
-    return norm;
-  }
-  return "en";
+  return norm;
 }
 
 export interface CueSuggestion {
@@ -516,6 +502,7 @@ export function pickStaticPhrase(
   const cueLang = normalizeLangCode(partnerLearning);
   const hintLang = normalizeLangCode(speakerNative);
   let pool = PHRASE_POOL.filter((p) => Boolean(p[cueLang]));
+  if (!pool.length) pool = PHRASE_POOL.filter((p) => Boolean(p.en));
   if (tone) {
     const toned = pool.filter((p) => p.tone === tone);
     if (toned.length) pool = toned;

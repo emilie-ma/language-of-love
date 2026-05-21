@@ -14,7 +14,9 @@ export const LANGUAGES: readonly LanguageOption[] = [
   { code: "en", displayName: "English", speechRecognitionLang: "en-US", flag: "🇬🇧" },
   { code: "es", displayName: "Spanish", speechRecognitionLang: "es-ES", flag: "🇪🇸" },
   { code: "fr", displayName: "French", speechRecognitionLang: "fr-FR", flag: "🇫🇷" },
-  { code: "ko", displayName: "Korean", speechRecognitionLang: "ko-KR", flag: "🇰🇷" },
+  { code: "de", displayName: "German", speechRecognitionLang: "de-DE", flag: "🇩🇪" },
+  { code: "it", displayName: "Italian", speechRecognitionLang: "it-IT", flag: "🇮🇹" },
+  { code: "pt", displayName: "Portuguese", speechRecognitionLang: "pt-BR", flag: "🇧🇷" },
   {
     code: "zh-CN",
     displayName: "Mandarin (Simplified)",
@@ -37,20 +39,33 @@ export const LANGUAGES: readonly LanguageOption[] = [
     flag: "🇨🇳",
     chineseVariant: "simplified",
   },
-  { code: "ru", displayName: "Russian", speechRecognitionLang: "ru-RU", flag: "🇷🇺" },
+  { code: "ko", displayName: "Korean", speechRecognitionLang: "ko-KR", flag: "🇰🇷" },
   { code: "ja", displayName: "Japanese", speechRecognitionLang: "ja-JP", flag: "🇯🇵" },
-  { code: "pt", displayName: "Portuguese", speechRecognitionLang: "pt-BR", flag: "🇧🇷" },
-  { code: "de", displayName: "German", speechRecognitionLang: "de-DE", flag: "🇩🇪" },
-  { code: "it", displayName: "Italian", speechRecognitionLang: "it-IT", flag: "🇮🇹" },
-  { code: "ar", displayName: "Arabic", speechRecognitionLang: "ar-SA", flag: "🇸🇦" },
   { code: "hi", displayName: "Hindi", speechRecognitionLang: "hi-IN", flag: "🇮🇳" },
+  { code: "ar", displayName: "Arabic", speechRecognitionLang: "ar-SA", flag: "🇸🇦" },
+  { code: "ru", displayName: "Russian", speechRecognitionLang: "ru-RU", flag: "🇷🇺" },
+  { code: "tr", displayName: "Turkish", speechRecognitionLang: "tr-TR", flag: "🇹🇷" },
+  { code: "vi", displayName: "Vietnamese", speechRecognitionLang: "vi-VN", flag: "🇻🇳" },
+  { code: "id", displayName: "Indonesian", speechRecognitionLang: "id-ID", flag: "🇮🇩" },
+  { code: "nl", displayName: "Dutch", speechRecognitionLang: "nl-NL", flag: "🇳🇱" },
+  { code: "pl", displayName: "Polish", speechRecognitionLang: "pl-PL", flag: "🇵🇱" },
+  { code: "sv", displayName: "Swedish", speechRecognitionLang: "sv-SE", flag: "🇸🇪" },
+  { code: "el", displayName: "Greek", speechRecognitionLang: "el-GR", flag: "🇬🇷" },
+  { code: "he", displayName: "Hebrew", speechRecognitionLang: "he-IL", flag: "🇮🇱" },
+  { code: "th", displayName: "Thai", speechRecognitionLang: "th-TH", flag: "🇹🇭" },
+  { code: "uk", displayName: "Ukrainian", speechRecognitionLang: "uk-UA", flag: "🇺🇦" },
 ] as const;
 
-/** Ordered list for the record-page language picker (Google Translate style). */
-export const RECORD_LANGUAGES: readonly LanguageOption[] = LANGUAGES.filter((l) =>
-  ["en", "es", "fr", "ko", "zh-CN", "zh-TW", "ru", "ja", "pt", "de", "it"].includes(
-    l.code,
-  ),
+/** Picker list for onboarding + record — excludes legacy `zh`. */
+export const SUPPORTED_LANGUAGES: readonly LanguageOption[] = LANGUAGES.filter(
+  (l) => l.code !== "zh",
+);
+
+/** @deprecated Use SUPPORTED_LANGUAGES */
+export const RECORD_LANGUAGES = SUPPORTED_LANGUAGES;
+
+export const SUPPORTED_LANGUAGE_CODES: readonly string[] = SUPPORTED_LANGUAGES.map(
+  (l) => l.code,
 );
 
 export function normalizeLangCode(code: string | undefined): string {
