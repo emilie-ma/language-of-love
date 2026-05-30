@@ -1,0 +1,165 @@
+import Foundation
+
+enum CoupleRole: String, Codable {
+    case starter, partner
+}
+
+struct CoupleMember: Codable, Identifiable, Equatable {
+    let id: String
+    let name: String
+    let speaks: String
+    let learning: String
+    let role: CoupleRole
+}
+
+struct CoupleSession: Codable, Equatable {
+    let coupleId: String
+    let inviteCode: String
+    var members: [CoupleMember]
+    var starterEmail: String?
+    var partnerEmail: String?
+    let createdAt: String
+}
+
+struct UserCoupleState: Codable, Equatable {
+    let memberId: String
+    var session: CoupleSession
+}
+
+enum ChineseVariant: String, Codable {
+    case simplified, traditional
+}
+
+struct TranscriptSegment: Codable, Equatable {
+    let text: String
+    let startMs: Int
+    let endMs: Int
+}
+
+struct WordBreakdown: Codable, Equatable {
+    let gloss: String
+    let hanzi: String
+    let pinyin: String
+}
+
+struct PhraseEntry: Codable, Equatable, Identifiable {
+    var id: String { text + (translation ?? "") }
+    let text: String
+    var startMs: Int?
+    var endMs: Int?
+    var sourceCue: String?
+    var translation: String?
+    var breakdown: [WordBreakdown]?
+    var chineseVariant: ChineseVariant?
+}
+
+enum PhraseSource: String, Codable {
+    case transcript, transcriptResplit = "transcript-resplit", cues, script
+}
+
+enum LessonKind: String, Codable {
+    case video, starter
+}
+
+struct LessonSegment: Codable, Identifiable, Equatable {
+    let id: String
+    let videoBase64: String
+    let durationMs: Int
+    var thumbnailBase64: String?
+    var transcript: [TranscriptSegment]?
+}
+
+struct Lesson: Codable, Identifiable, Equatable {
+    let id: String
+    let coupleId: String
+    let topic: String
+    let topicLabel: String
+    let script: [String]
+    var cues: [String]?
+    let phrases: [String]
+    var phraseEntries: [PhraseEntry]?
+    var phraseSource: PhraseSource?
+    var videoDataUrl: String?
+    var segments: [LessonSegment]?
+    var transcript: [TranscriptSegment]?
+    var durationMs: Int?
+    var notes: String?
+    var translations: [String]?
+    var phraseLang: String?
+    var glossLang: String?
+    let createdBy: String
+    var authorMemberId: String?
+    let createdByRole: CoupleRole
+    let createdAt: String
+    var kind: LessonKind?
+    var chineseVariant: ChineseVariant?
+    var practicedAt: String?
+    var practiceProgress: Int?
+}
+
+struct CueSuggestion: Codable, Equatable {
+    let cue: String
+    let hint: String
+    let tone: String?
+    var source: String?
+}
+
+struct LanguageOption: Identifiable, Hashable {
+    let code: String
+    let displayName: String
+    var chineseVariant: ChineseVariant?
+
+    var id: String { code }
+}
+
+enum LanguageCatalog {
+    static let supported: [LanguageOption] = [
+        .init(code: "en", displayName: "English"),
+        .init(code: "es", displayName: "Spanish"),
+        .init(code: "fr", displayName: "French"),
+        .init(code: "de", displayName: "German"),
+        .init(code: "it", displayName: "Italian"),
+        .init(code: "pt", displayName: "Portuguese"),
+        .init(code: "zh-CN", displayName: "Mandarin (Simplified)", chineseVariant: .simplified),
+        .init(code: "zh-TW", displayName: "Mandarin (Traditional)", chineseVariant: .traditional),
+        .init(code: "ko", displayName: "Korean"),
+        .init(code: "ja", displayName: "Japanese"),
+        .init(code: "hi", displayName: "Hindi"),
+        .init(code: "ar", displayName: "Arabic"),
+        .init(code: "ru", displayName: "Russian"),
+        .init(code: "tr", displayName: "Turkish"),
+        .init(code: "vi", displayName: "Vietnamese"),
+    ]
+
+    static func displayName(for code: String) -> String {
+        supported.first { $0.code == code }?.displayName ?? code.uppercased()
+    }
+
+    static func flagEmoji(for code: String) -> String {
+        switch code {
+        case "en": return "🇺🇸"
+        case "es": return "🇪🇸"
+        case "fr": return "🇫🇷"
+        case "de": return "🇩🇪"
+        case "it": return "🇮🇹"
+        case "pt": return "🇧🇷"
+        case "zh-CN": return "🇨🇳"
+        case "zh-TW": return "🇹🇼"
+        case "ko": return "🇰🇷"
+        case "ja": return "🇯🇵"
+        case "hi": return "🇮🇳"
+        case "ar": return "🇸🇦"
+        case "ru": return "🇷🇺"
+        case "tr": return "🇹🇷"
+        case "vi": return "🇻🇳"
+        default: return "🌐"
+        }
+    }
+}
+
+struct RecordedSegment: Identifiable, Equatable {
+    let id: String
+    let fileURL: URL
+    let durationMs: Int
+    let cue: String
+}

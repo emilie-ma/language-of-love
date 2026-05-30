@@ -1,0 +1,869 @@
+import SwiftUI
+import AVKit
+import UIKit
+
+@MainActor
+final class RecordViewModel: ObservableObject {
+    @Published var cues: [CueSuggestion] = []
+    @Published var segments: [RecordedSegment] = []
+    @Published var pendingSegment: RecordedSegment?
+    @Published var isLoadingCues = false
+    @Published var showReview = false
+    @Published var showProfile = false
+    @Published var isSending = false
+    @Published var error: String?
+    @Published var recordingSeconds: Double = 0
+    @Published var ringLightEnabled = false
+    @Published var ringLightIntensity: Double = 0.88
+    @Published var showFlashSettings = false
+
+    let recorder = RecordCameraRecorder()
+    private let api = APIClient()
+    private let store = SessionStore.shared
+    private var recordTimer: Timer?
+    private var toneIndex = 0
+    private var hasLoadedCues = false
+
+    var phraseSlot: Int { segments.count }
+
+    var currentCue: CueSuggestion? {
+        guard phraseSlot < cues.count else { return nil }
+        return cues[phraseSlot]
+    }
+
+    /// Phrase the user is recording or reviewing (1-based).
+    var phraseNumber: Int {
+        min(segments.count + 1, AppConfig.lessonPhraseCount)
+    }
+
+    var canRecord: Bool {
+        RecordHelpers.canStartRecording(
+            segmentsCount: segments.count,
+            hasPending: pendingSegment != nil,
+            isRecording: recorder.isRecording,
+            isReady: recorder.isReady,
+            hasCue: currentCue != nil
+        )
+    }
+
+    var timeLeft: Int {
+        Int(recordingSeconds)
+    }
+
+    func effectiveChineseVariant(for code: String) -> ChineseVariant {
+        let teaches = store.currentMember?.speaks ?? ""
+        return ChineseConverter.resolvedVariant(
+            languageCode: code,
+            stored: store.chineseVariant,
+            teachesCode: teaches
+        )
+    }
+
+    private func localizeCue(_ cue: CueSuggestion, spoken: String, native: String) -> CueSuggestion {
+        CueSuggestion(
+            cue: ChineseConverter.applyHanziForLang(
+                cue.cue,
+                lang: spoken,
+                variant: effectiveChineseVariant(for: spoken)
+            ),
+            hint: ChineseConverter.applyHanziForLang(
+                cue.hint,
+                lang: native,
+                variant: effectiveChineseVariant(for: native)
+            ),
+            tone: cue.tone,
+            source: cue.source
+        )
+    }
+
+    func activate(appModel: AppViewModel) async {
+        store.syncChineseVariant(forLanguageCode: appModel.spokenLanguageCode())
+        await recorder.configureIfNeeded()
+        if !hasLoadedCues || cues.isEmpty {
+            await loadCues(appModel: appModel)
+            hasLoadedCues = true
+        }
+    }
+
+    func deactivate() {
+        recordTimer?.invalidate()
+        recordTimer = nil
+        recorder.pauseSession()
+        ringLightEnabled = false
+        showFlashSettings = false
+        ScreenFlashController.shared.restore()
+    }
+
+    func toggleRingLight() {
+        ringLightEnabled.toggle()
+        if ringLightEnabled {
+            showFlashSettings = true
+        } else {
+            showFlashSettings = false
+        }
+        applyRingLight()
+    }
+
+    func applyRingLight() {
+        if ringLightEnabled {
+            ScreenFlashController.shared.applyRingLight(intensity: ringLightIntensity)
+        } else {
+            ScreenFlashController.shared.restore()
+        }
+    }
+
+    func retryCamera() async {
+        await recorder.retryConfigure()
+    }
+
+    func reloadCuesAfterProfileChange(appModel: AppViewModel) async {
+        segments = []
+        pendingSegment = nil
+        await loadCues(appModel: appModel)
+    }
+
+    func loadCues(appModel: AppViewModel) async {
+        isLoadingCues = true
+        defer { isLoadingCues = false }
+        do {
+            let spoken = appModel.spokenLanguageCode()
+            let native = appModel.nativeLanguageCode()
+            store.syncChineseVariant(forLanguageCode: spoken)
+            store.syncChineseVariant(forLanguageCode: native)
+            let variant = effectiveChineseVariant(for: spoken)
+            let batch = try await api.fetchCueBatch(
+                partnerLearning: spoken,
+                speakerNative: native,
+                count: AppConfig.lessonPhraseCount,
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
+            )
+            cues = batch.map { localizeCue($0, spoken: spoken, native: native) }
+            await topUpCuesIfNeeded(appModel: appModel)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func topUpCuesIfNeeded(appModel: AppViewModel) async {
+        let spoken = appModel.spokenLanguageCode()
+        let native = appModel.nativeLanguageCode()
+        let variant = effectiveChineseVariant(for: spoken)
+        while cues.count < AppConfig.lessonPhraseCount {
+            do {
+                let suggestion = try await api.fetchCueSuggestion(
+                    partnerLearning: spoken,
+                    speakerNative: native,
+                    tone: RecordHelpers.nextTone(after: cues.last?.tone),
+                    chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
+                )
+                cues.append(localizeCue(suggestion, spoken: spoken, native: native))
+            } catch {
+                break
+            }
+        }
+    }
+
+    func rerollCue(appModel: AppViewModel) async {
+        let spoken = appModel.spokenLanguageCode()
+        let native = appModel.nativeLanguageCode()
+        let variant = effectiveChineseVariant(for: spoken)
+        let tone = RecordHelpers.nextTone(after: cues[safe: phraseSlot]?.tone)
+        toneIndex += 1
+        do {
+            let suggestion = try await api.fetchCueSuggestion(
+                partnerLearning: spoken,
+                speakerNative: native,
+                tone: tone,
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
+            )
+            ensureCueSlot(phraseSlot)
+            cues[phraseSlot] = localizeCue(suggestion, spoken: spoken, native: native)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func startRecording() {
+        guard canRecord else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        recordingSeconds = 0
+        recordTimer?.invalidate()
+        recordTimer = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] timer in
+            DispatchQueue.main.async {
+                guard let self else {
+                    timer.invalidate()
+                    return
+                }
+                self.recordingSeconds += 0.25
+            }
+        }
+        if let recordTimer {
+            RunLoop.main.add(recordTimer, forMode: .common)
+        }
+
+        recorder.startRecording { [weak self] url, durationMs in
+            DispatchQueue.main.async {
+                self?.handleRecorded(url: url, durationMs: durationMs)
+            }
+        }
+    }
+
+    func stopRecording() {
+        recordTimer?.invalidate()
+        recordTimer = nil
+        recorder.stopRecording()
+    }
+
+    private func handleRecorded(url: URL?, durationMs: Int) {
+        recordTimer?.invalidate()
+        recordTimer = nil
+
+        guard let url, let cue = currentCue else {
+            if url == nil, durationMs == 0 {
+                // User cancelled or recording failed — no error toast needed.
+            } else {
+                error = "Could not save that clip. Try recording again."
+            }
+            return
+        }
+
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let fileSize = (attrs?[.size] as? NSNumber)?.intValue ?? 0
+        guard fileSize > 0 else {
+            error = "That clip was empty. Try recording again."
+            try? FileManager.default.removeItem(at: url)
+            return
+        }
+
+        pendingSegment = RecordedSegment(
+            id: UUID().uuidString,
+            fileURL: url,
+            durationMs: max(durationMs, 100),
+            cue: displayCueText(cue.cue)
+        )
+    }
+
+    private func spokenLanguageCode() -> String {
+        if let partner = store.partner, !partner.learning.isEmpty {
+            return partner.learning
+        }
+        return store.currentMember?.speaks ?? "en"
+    }
+
+    func displayCueText(_ text: String) -> String {
+        let spoken = spokenLanguageCode()
+        return ChineseConverter.applyHanziForLang(
+            text,
+            lang: spoken,
+            variant: effectiveChineseVariant(for: spoken)
+        )
+    }
+
+    func redoSegment() {
+        if let pending = pendingSegment {
+            try? FileManager.default.removeItem(at: pending.fileURL)
+        }
+        pendingSegment = nil
+    }
+
+    func keepSegment() {
+        guard let pending = pendingSegment else { return }
+        segments.append(pending)
+        pendingSegment = nil
+        if segments.count >= AppConfig.lessonPhraseCount {
+            showReview = true
+        }
+    }
+
+    func redoLastSegment() {
+        guard let last = segments.popLast() else { return }
+        try? FileManager.default.removeItem(at: last.fileURL)
+        showReview = false
+    }
+
+    func resetAllSegments() {
+        for seg in segments {
+            try? FileManager.default.removeItem(at: seg.fileURL)
+        }
+        if let pending = pendingSegment {
+            try? FileManager.default.removeItem(at: pending.fileURL)
+        }
+        segments = []
+        pendingSegment = nil
+        showReview = false
+    }
+
+    func sendLesson(appModel: AppViewModel) async -> Bool {
+        guard let state = store.coupleState, let member = store.currentMember else { return false }
+        guard segments.count >= AppConfig.lessonPhraseCount else {
+            error = "Record all 4 phrases before sending."
+            return false
+        }
+
+        isSending = true
+        defer { isSending = false }
+
+        do {
+            var payloadSegments: [[String: Any]] = []
+            var allCues: [String] = []
+            var totalMs = 0
+
+            for seg in segments {
+                let data = try Data(contentsOf: seg.fileURL)
+                let base64 = "data:video/quicktime;base64," + data.base64EncodedString()
+                payloadSegments.append([
+                    "id": seg.id,
+                    "videoBase64": base64,
+                    "durationMs": seg.durationMs,
+                ])
+                allCues.append(seg.cue)
+                totalMs += seg.durationMs
+            }
+
+            let spoken = appModel.spokenLanguageCode()
+            store.syncChineseVariant(forLanguageCode: spoken)
+            let partner = store.partner
+            _ = try await api.createLesson([
+                "coupleId": state.session.coupleId,
+                "topic": "freeform",
+                "script": allCues,
+                "cues": allCues,
+                "segments": payloadSegments,
+                "durationMs": totalMs,
+                "phraseLang": spoken,
+                "glossLang": partner?.learning ?? member.speaks,
+                "createdBy": member.name,
+                "authorMemberId": member.id,
+                "createdByRole": member.role.rawValue,
+                "chineseVariant": effectiveChineseVariant(for: spoken).rawValue,
+            ])
+
+            for seg in segments {
+                try? FileManager.default.removeItem(at: seg.fileURL)
+            }
+            segments = []
+            showReview = false
+            await appModel.refreshLessons()
+            await loadCues(appModel: appModel)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    private func ensureCueSlot(_ index: Int) {
+        while cues.count <= index {
+            cues.append(CueSuggestion(cue: "…", hint: "", tone: nil, source: nil))
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
+    }
+}
+
+struct RecordView: View {
+    let isActive: Bool
+
+    @EnvironmentObject private var appModel: AppViewModel
+    @EnvironmentObject private var session: SessionStore
+    @StateObject private var model = RecordViewModel()
+    @StateObject private var recordButton = RecordButtonController()
+    @State private var sentToast = false
+
+    private var cameraBlocked: Bool {
+        !model.recorder.isReady && model.recorder.errorMessage != nil
+    }
+
+    private var usesLargeCueText: Bool {
+        let code = appModel.spokenLanguageCode()
+        return ChineseConverter.isChineseLang(code) || code == "ja" || code == "ko"
+    }
+
+    private var chineseVariant: ChineseVariant {
+        model.effectiveChineseVariant(for: appModel.spokenLanguageCode())
+    }
+
+    private func hanziForDisplay(_ text: String) -> String {
+        ChineseConverter.applyHanziForLang(
+            text,
+            lang: appModel.spokenLanguageCode(),
+            variant: chineseVariant
+        )
+    }
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+
+            CameraPreviewRepresentable(session: model.recorder.session)
+                .ignoresSafeArea()
+                .opacity(model.pendingSegment == nil && model.recorder.isReady ? 1 : 0)
+
+            if let pending = model.pendingSegment {
+                PendingClipPlayer(url: pending.fileURL)
+                    .id(pending.id)
+            }
+
+            if model.ringLightEnabled, model.pendingSegment == nil {
+                RingLightOverlay(intensity: model.ringLightIntensity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+
+            LinearGradient(
+                colors: [.black.opacity(0.55), .clear, .black.opacity(0.65)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+
+            VStack(spacing: 0) {
+                topBar
+                progressBars
+                Spacer(minLength: 0)
+                bottomDock
+            }
+            .padding()
+            .allowsHitTesting(!cameraBlocked && !model.showReview)
+
+            if model.showReview {
+                reviewSheet
+            }
+
+            if cameraBlocked {
+                cameraErrorOverlay
+                    .zIndex(50)
+            }
+
+            if sentToast {
+                Text("Lesson sent!")
+                    .font(.subheadline.bold())
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .background(.ultraThinMaterial)
+                    .clipShape(Capsule())
+                    .zIndex(60)
+            }
+        }
+        .onAppear {
+            if isActive {
+                Task { await model.activate(appModel: appModel) }
+            }
+        }
+        .onChange(of: isActive) { _, active in
+            if active {
+                Task { await model.activate(appModel: appModel) }
+            } else {
+                model.deactivate()
+            }
+        }
+        .overlay {
+            if model.showFlashSettings && model.ringLightEnabled && !cameraBlocked && !model.showReview {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                model.showFlashSettings = false
+                            }
+                        }
+
+                    RingLightSettingsPanel(intensity: $model.ringLightIntensity) {
+                        model.applyRingLight()
+                    }
+                    .padding(.top, 72)
+                    .padding(.trailing, 12)
+                }
+                .transition(.opacity)
+            }
+        }
+        .sheet(isPresented: $model.showProfile) {
+            ProfileSettingsSheet {
+                Task { await model.reloadCuesAfterProfileChange(appModel: appModel) }
+            }
+            .environmentObject(session)
+        }
+        .alert("Error", isPresented: Binding(
+            get: { model.error != nil },
+            set: { if !$0 { model.error = nil } }
+        )) {
+            Button("OK") { model.error = nil }
+        } message: {
+            Text(model.error ?? "")
+        }
+    }
+
+    private var topBar: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("for \(session.partner?.name ?? "your partner")")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.8))
+                Text("Phrase \(model.phraseNumber) of \(AppConfig.lessonPhraseCount)")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                if model.pendingSegment != nil {
+                    Text("Review your clip")
+                        .font(.caption2)
+                        .foregroundStyle(.white.opacity(0.75))
+                }
+            }
+            Spacer()
+
+            HStack(spacing: 0) {
+                if model.recorder.isRecording {
+                    Text("\(model.timeLeft)s")
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.red.opacity(0.85))
+                        .clipShape(Capsule())
+                        .foregroundStyle(.white)
+                        .padding(.trailing, 4)
+                } else if model.segments.count > 0, model.pendingSegment == nil {
+                    Button {
+                        model.showReview = true
+                    } label: {
+                        Text("Review · \(model.segments.count)/\(AppConfig.lessonPhraseCount)")
+                            .font(.caption2.bold())
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.white.opacity(0.2))
+                            .clipShape(Capsule())
+                            .foregroundStyle(.white)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !cameraBlocked && !model.showReview && model.pendingSegment == nil {
+                    flashToggleButton
+                }
+
+                if !model.recorder.isRecording {
+                    Button {
+                        model.showProfile = true
+                    } label: {
+                        LucideIconView(kind: .userRound, size: 22, color: .white.opacity(0.9))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Profile and languages")
+                }
+            }
+        }
+        .zIndex(10)
+    }
+
+    private var progressBars: some View {
+        HStack(spacing: 4) {
+            ForEach(0..<AppConfig.lessonPhraseCount, id: \.self) { i in
+                Capsule()
+                    .fill(barColor(for: i))
+                    .frame(height: 3)
+                    .animation(.easeInOut(duration: 0.2), value: model.segments.count)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func barColor(for index: Int) -> Color {
+        if index < model.segments.count { return .white }
+        if index == model.segments.count, model.pendingSegment != nil { return .white.opacity(0.9) }
+        if index == model.segments.count, model.recorder.isRecording { return .white.opacity(0.7) }
+        return .white.opacity(0.25)
+    }
+
+    private var flashToggleButton: some View {
+        Button {
+            model.toggleRingLight()
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        } label: {
+            LucideIconView(
+                kind: model.ringLightEnabled ? .zap : .zapOff,
+                size: 18,
+                color: model.ringLightEnabled ? .black : .white.opacity(0.9)
+            )
+            .frame(width: 36, height: 36)
+            .background(model.ringLightEnabled ? Color.white : Color.white.opacity(0.15))
+            .clipShape(Circle())
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Ring light")
+        .simultaneousGesture(
+            LongPressGesture(minimumDuration: 0.35).onEnded { _ in
+                guard model.ringLightEnabled else { return }
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    model.showFlashSettings.toggle()
+                }
+            }
+        )
+    }
+
+    private var bottomDock: some View {
+        VStack(spacing: 20) {
+            if model.pendingSegment == nil {
+                cueArea
+            }
+
+            ZStack {
+                if model.pendingSegment != nil {
+                    confirmPanel
+                } else {
+                    controls
+                }
+            }
+            .frame(height: 112)
+        }
+    }
+
+    private var cueArea: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if model.isLoadingCues {
+                ProgressView().tint(.white)
+            } else if let cue = model.currentCue {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(hanziForDisplay(cue.cue))
+                            .font(usesLargeCueText ? .system(size: 30, weight: .regular) : .body)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.leading)
+                            .lineSpacing(usesLargeCueText ? 6 : 2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if cue.source != "custom" {
+                            Button {
+                                Task { await model.rerollCue(appModel: appModel) }
+                            } label: {
+                                LucideIconView(kind: .refreshCw, size: 22, color: .white.opacity(0.6))
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("New phrase")
+                        }
+                    }
+
+                    if !cue.hint.isEmpty {
+                        Text(hanziForDisplay(cue.hint))
+                            .font(usesLargeCueText ? .system(size: 17, weight: .regular) : .subheadline)
+                            .foregroundStyle(.white.opacity(0.65))
+                            .multilineTextAlignment(.leading)
+                            .lineSpacing(3)
+                    }
+                }
+            } else {
+                VStack(spacing: 12) {
+                    Text("Couldn't load phrases")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.9))
+                    Button("Try again") {
+                        Task { await model.loadCues(appModel: appModel) }
+                    }
+                    .buttonStyle(.bordered)
+                    .tint(.white)
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 88, alignment: .leading)
+        .zIndex(2)
+    }
+
+    private var controls: some View {
+        HStack {
+            if model.segments.count > 0, !model.recorder.isRecording {
+                Button {
+                    model.redoLastSegment()
+                } label: {
+                    LucideIconView(kind: .rotateCcw, size: 20, color: .white.opacity(0.85))
+                        .frame(width: 44, height: 44)
+                        .background(.white.opacity(0.12))
+                        .clipShape(Circle())
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Redo last phrase")
+            }
+
+            Spacer()
+
+            SnapchatRecordButton(
+                controller: recordButton,
+                isRecording: model.recorder.isRecording,
+                canStart: model.canRecord,
+                onStart: { model.startRecording() },
+                onStop: { model.stopRecording() }
+            )
+
+            Spacer()
+
+            if model.segments.count > 0, !model.recorder.isRecording {
+                Color.clear.frame(width: 72)
+            }
+        }
+        .padding(.bottom, 8)
+    }
+
+    private var confirmPanel: some View {
+        VStack(spacing: 14) {
+            Text("Keep this one?")
+                .font(.subheadline.bold())
+                .foregroundStyle(.white.opacity(0.92))
+
+            HStack(spacing: 56) {
+                Button {
+                    model.redoSegment()
+                } label: {
+                    VStack(spacing: 6) {
+                        LucideIconView(kind: .x, size: 20, color: .white)
+                            .frame(width: 56, height: 56)
+                            .background(.white.opacity(0.2))
+                            .clipShape(Circle())
+                        Text("Redo")
+                            .font(.caption.bold())
+                    }
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    model.keepSegment()
+                } label: {
+                    VStack(spacing: 6) {
+                        LucideIconView(kind: .check, size: 20, color: .white)
+                            .frame(width: 56, height: 56)
+                            .background(LOLTheme.accent)
+                            .clipShape(Circle())
+                        Text("Keep")
+                            .font(.caption.bold())
+                    }
+                    .foregroundStyle(.white)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var reviewSheet: some View {
+        ZStack {
+            Color.black.opacity(0.92).ignoresSafeArea()
+            ScrollView {
+                VStack(spacing: 20) {
+                    Text("Review your lesson")
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                    Text("\(model.segments.count) phrases · ready to send")
+                        .foregroundStyle(.white.opacity(0.7))
+
+                    ForEach(Array(model.segments.enumerated()), id: \.element.id) { index, seg in
+                        HStack(alignment: .top, spacing: 12) {
+                            Text("\(index + 1)")
+                                .font(.caption.bold())
+                                .foregroundStyle(LOLTheme.accent)
+                                .frame(width: 22, height: 22)
+                                .background(.white.opacity(0.15))
+                                .clipShape(Circle())
+                            Text(hanziForDisplay(seg.cue))
+                                .font(.subheadline)
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .padding(12)
+                        .background(.white.opacity(0.08))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    Button {
+                        Task {
+                            if await model.sendLesson(appModel: appModel) {
+                                sentToast = true
+                                try? await Task.sleep(for: .seconds(2))
+                                sentToast = false
+                            }
+                        }
+                    } label: {
+                        if model.isSending {
+                            ProgressView().tint(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                        } else {
+                            Text("Send to \(session.partner?.name ?? "partner")")
+                                .fontWeight(.bold)
+                                .frame(maxWidth: .infinity)
+                                .padding()
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(LOLTheme.accent)
+                    .disabled(model.isSending || model.segments.count < AppConfig.lessonPhraseCount)
+
+                    Button("Redo last phrase") {
+                        model.redoLastSegment()
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+
+                    Button("Re-record all") {
+                        model.resetAllSegments()
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+
+                    Button("Keep editing") {
+                        model.showReview = false
+                    }
+                    .foregroundStyle(.white.opacity(0.6))
+                }
+                .padding(32)
+            }
+        }
+    }
+
+    private var cameraErrorOverlay: some View {
+        VStack(spacing: 20) {
+            Image(systemName: "video.slash")
+                .font(.largeTitle)
+                .foregroundStyle(.white)
+
+            Text(model.recorder.errorMessage ?? "Camera unavailable")
+                .multilineTextAlignment(.center)
+                .foregroundStyle(.white.opacity(0.9))
+                .padding(.horizontal, 32)
+
+            Button {
+                Task { await model.retryCamera() }
+            } label: {
+                Group {
+                    if model.recorder.isConfiguring {
+                        ProgressView().tint(.white)
+                    } else {
+                        Text("Try again")
+                            .fontWeight(.semibold)
+                    }
+                }
+                .frame(minWidth: 140, minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(LOLTheme.accent)
+            .disabled(model.recorder.isConfiguring)
+
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            }
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.75))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .background(Color.black.opacity(0.82))
+    }
+}

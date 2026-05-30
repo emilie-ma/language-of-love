@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSpeechRecognitionLang } from "./languages";
+import { isIOS } from "./platform";
 import type { TranscriptSegment } from "./types";
 
 export type CameraStatus =
@@ -93,6 +94,20 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
     webkitSpeechRecognition?: SpeechRecognitionCtor;
   };
   return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
+}
+
+function preferredVideoMime(): string {
+  if (typeof MediaRecorder === "undefined") return "video/mp4";
+  if (isIOS() && MediaRecorder.isTypeSupported("video/mp4")) {
+    return "video/mp4";
+  }
+  if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9")) {
+    return "video/webm;codecs=vp9";
+  }
+  if (MediaRecorder.isTypeSupported("video/webm")) {
+    return "video/webm";
+  }
+  return "video/mp4";
 }
 
 export type SrErrorKind =
@@ -478,11 +493,7 @@ export function useCameraRecording(
       setLiveTranscript([]);
       setSeconds(0);
 
-      const mime = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
-        ? "video/webm;codecs=vp9"
-        : MediaRecorder.isTypeSupported("video/webm")
-          ? "video/webm"
-          : "video/mp4";
+      const mime = preferredVideoMime();
       const recorder = new MediaRecorder(mediaRef.current, {
         mimeType: mime,
         videoBitsPerSecond: VIDEO_BITS_PER_SECOND,

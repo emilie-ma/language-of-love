@@ -43,3 +43,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .env*.local
+
+# Xcode user-specific
+**/xcuserdata/
+*.xcuserstate

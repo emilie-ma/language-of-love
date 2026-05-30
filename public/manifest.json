@@ -1,0 +1,10 @@
+{
+  "name": "Language of Love",
+  "short_name": "Love Lang",
+  "description": "Couples record bite-sized language lessons for each other.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F7F7F8",
+  "theme_color": "#F7F7F8",
+  "orientation": "portrait"
+}

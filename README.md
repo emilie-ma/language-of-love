@@ -168,3 +168,45 @@ npm start
 GitHub: `emilie-ma/monke-dating` (auto-deploy on push to `main`).
 
 See **Environment setup** above for all variables. Key files: `app/page.tsx` (onboarding + invite), `app/record/page.tsx` (camera recorder), `app/api/couple/route.ts` (create/join couple), `app/api/send-invite/route.ts` (Resend), `lib/server-store.ts` (persistence), `lib/invite-token.ts` (signed links).
+
+## iOS app (Capacitor)
+
+This repo is the right place for iOS: the Next.js app stays on Vercel; the native shell in `ios/` loads it in a WKWebView (camera, mic, and API calls work the same as in Safari).
+
+### Prerequisites
+
+- macOS with **Xcode** installed (App Store)
+- Apple Developer account (for TestFlight / App Store; simulator works without one)
+
+### Run in the iOS Simulator
+
+```bash
+npm install
+npm run dev                    # terminal 1 — keep running
+npm run ios:dev                # terminal 2 — builds & launches simulator
+```
+
+`ios:dev` points the shell at `http://localhost:3000`. On a **physical device**, set your Mac's LAN IP instead:
+
+```bash
+CAPACITOR_SERVER_URL=http://192.168.1.42:3000 npm run ios:dev
+```
+
+### Open in Xcode (production URL)
+
+The default config loads **https://language-of-love.vercel.app** — no local server needed:
+
+```bash
+npm run ios                    # sync + open Xcode
+```
+
+In Xcode: pick a simulator or your device → **Run** (▶). First launch will prompt for camera and microphone on `/record`.
+
+### App Store checklist
+
+1. In Xcode → **Signing & Capabilities**, select your Team and set bundle ID (`app.languageoflove`).
+2. Replace the placeholder app icon in `ios/App/App/Assets.xcassets/AppIcon.appiconset/`.
+3. **Product → Archive** → upload to App Store Connect.
+4. `ITSAppUsesNonExemptEncryption` is already `false` in `Info.plist`.
+
+Key files: `capacitor.config.ts` (server URL + plugins), `ios/App/App/Info.plist` (permissions), `app/components/NativeBootstrap.tsx` (status bar / splash).
