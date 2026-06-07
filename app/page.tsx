@@ -8,12 +8,12 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Link2,
   Sprout,
+  Users,
 } from "./components/AppIcons";
 import LangGrid from "./components/LangGrid";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
-import { inviteUrl, saveCoupleLocal } from "@/lib/couple-client";
+import { saveCoupleLocal } from "@/lib/couple-client";
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -24,33 +24,6 @@ type FormKind = "start" | "join";
 type StarterStep = "profile" | "languages" | "partner";
 type JoinStep = "details";
 type FormStep = StarterStep | JoinStep;
-
-function parseInviteLinkInput(input: string): {
-  code?: string;
-  token?: string;
-} {
-  const trimmed = input.trim();
-  if (!trimmed) return {};
-  try {
-    const url = trimmed.startsWith("/")
-      ? new URL(trimmed, "https://invite.local")
-      : new URL(trimmed.includes("://") ? trimmed : `https://${trimmed}`);
-    const code = (
-      url.searchParams.get("code") ??
-      url.searchParams.get("join") ??
-      ""
-    )
-      .trim()
-      .toUpperCase();
-    const token = url.searchParams.get("token")?.trim();
-    return {
-      code: code.length === 6 ? code : undefined,
-      token: token || undefined,
-    };
-  } catch {
-    return {};
-  }
-}
 
 function OnboardingProgress({
   total,
@@ -107,7 +80,6 @@ function OnboardingInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const presetJoin = searchParams.get("join")?.trim().toUpperCase() ?? "";
-  const presetToken = searchParams.get("token")?.trim() ?? "";
 
   const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
   const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
@@ -120,8 +92,6 @@ function OnboardingInner() {
   const [learning, setLearning] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
   const [inviteCode, setInviteCode] = useState(presetJoin ?? "");
-  const [inviteToken, setInviteToken] = useState(presetToken);
-  const [inviteLinkPaste, setInviteLinkPaste] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdInvite, setCreatedInvite] = useState<{
@@ -146,7 +116,6 @@ function OnboardingInner() {
     to: string;
     starterName: string;
     code: string;
-    link: string;
   }) => {
     setEmailStatus("sending");
     setEmailError(null);
@@ -210,12 +179,10 @@ function OnboardingInner() {
       };
       setCreatedInvite(invite);
       setMode("invite");
-      const link = inviteUrl(invite.code, invite.token);
       void sendInviteEmail({
         to: partnerEmail.trim(),
         starterName: name.trim(),
         code: invite.code,
-        link,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -234,7 +201,6 @@ function OnboardingInner() {
         body: JSON.stringify({
           action: "join",
           inviteCode: inviteCode.trim().toUpperCase(),
-          inviteToken: inviteToken.trim() || undefined,
           name,
         }),
       });
@@ -271,7 +237,7 @@ function OnboardingInner() {
               <span className="choice-icon-wrap" aria-hidden>
                 <AppIcon icon={Sprout} size={22} className="app-icon-accent" />
               </span>
-              <h3>Starting</h3>
+              <h3>Start</h3>
             </button>
             <button
               type="button"
@@ -279,9 +245,9 @@ function OnboardingInner() {
               onClick={() => startKind("join")}
             >
               <span className="choice-icon-wrap" aria-hidden>
-                <AppIcon icon={Link2} size={22} className="app-icon-accent" />
+                <AppIcon icon={Users} size={22} className="app-icon-accent" />
               </span>
-              <h3>Joining</h3>
+              <h3>Join partner</h3>
             </button>
           </div>
         </div>
@@ -371,7 +337,7 @@ function OnboardingInner() {
         ? 2
         : 3;
   const stepTitle = isJoin
-    ? "Join"
+    ? "Join partner"
     : formStep === "profile"
       ? "Your details"
       : formStep === "languages"
@@ -381,9 +347,7 @@ function OnboardingInner() {
   const normalizedInvite = inviteCode.trim().toUpperCase();
   const myEmailValid = isValidEmail(starterEmail);
   const partnerEmailValid = isValidEmail(partnerEmail);
-  const canJoin =
-    name.trim().length > 0 &&
-    (normalizedInvite.length === 6 || Boolean(inviteToken.trim()));
+  const canJoin = name.trim().length > 0 && normalizedInvite.length === 6;
   const canAdvanceProfile = name.trim().length > 0 && myEmailValid;
   const canAdvanceLanguages = Boolean(speaks) && Boolean(learning);
   const canCreate =
@@ -393,12 +357,6 @@ function OnboardingInner() {
     Boolean(learning) &&
     Boolean(speaks) &&
     partnerEmailValid;
-
-  const applyInviteLinkPaste = () => {
-    const parsed = parseInviteLinkInput(inviteLinkPaste);
-    if (parsed.code) setInviteCode(parsed.code);
-    if (parsed.token) setInviteToken(parsed.token);
-  };
 
   const goBack = () => {
     if (isJoin) {
@@ -438,7 +396,7 @@ function OnboardingInner() {
               />
               <input
                 className="text-input-field"
-                placeholder="Invite code"
+                placeholder="6-character invite code"
                 value={inviteCode}
                 maxLength={6}
                 autoCapitalize="characters"
@@ -447,26 +405,17 @@ function OnboardingInner() {
                   setInviteCode(e.target.value.trim().toUpperCase())
                 }
               />
-              <input
-                className="text-input-field"
-                placeholder="Invite link (optional)"
-                value={inviteLinkPaste}
-                onChange={(e) => setInviteLinkPaste(e.target.value)}
-                onBlur={applyInviteLinkPaste}
-              />
             </div>
             <p className="onboarding-hint">
-              Languages are set from your partner&apos;s profile.
+              Ask your partner for their 6-character code. Languages are set
+              from their profile.
             </p>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
               className="onboarding-btn"
               disabled={!canJoin || loading}
-              onClick={() => {
-                applyInviteLinkPaste();
-                void joinCouple();
-              }}
+              onClick={() => void joinCouple()}
             >
               <span className="icon-btn">
                 {loading ? "Joining…" : "Join"}
@@ -514,11 +463,11 @@ function OnboardingInner() {
         {!isJoin && formStep === "languages" && (
           <>
             <div className="onboarding-lang-block">
-              <div className="section-label">I teach my partner</div>
+              <div className="section-label">I&apos;m teaching</div>
               <LangGrid value={speaks} onChange={setSpeaks} />
             </div>
             <div className="onboarding-lang-block">
-              <div className="section-label">I want to learn</div>
+              <div className="section-label">I&apos;m learning</div>
               <LangGrid
                 value={learning}
                 onChange={setLearning}

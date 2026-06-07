@@ -86,7 +86,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         error:
-          "Couple storage is not configured. Add Vercel Blob, Upstash Redis, or use the full invite link from your partner.",
+          "Couple storage is not configured. Add Vercel Blob or Upstash Redis so invite codes can be looked up.",
       },
       { status: 503 },
     );
@@ -107,17 +107,29 @@ export async function POST(request: Request) {
       };
 
     const myEmail = (starterEmail ?? email)?.trim() ?? "";
-    if (!myEmail || !isValidEmail(myEmail)) {
+    if (!myEmail) {
       return NextResponse.json(
-        { error: "Your email is required" },
+        { error: "Your email is required — add it on the About you step." },
+        { status: 400 },
+      );
+    }
+    if (!isValidEmail(myEmail)) {
+      return NextResponse.json(
+        { error: "Enter a valid email address for yourself." },
         { status: 400 },
       );
     }
 
     const partnerAddr = partnerEmail?.trim() ?? "";
-    if (!partnerAddr || !isValidEmail(partnerAddr)) {
+    if (!partnerAddr) {
       return NextResponse.json(
         { error: "Partner email is required" },
+        { status: 400 },
+      );
+    }
+    if (!isValidEmail(partnerAddr)) {
+      return NextResponse.json(
+        { error: "Enter a valid partner email address." },
         { status: 400 },
       );
     }
@@ -175,8 +187,8 @@ export async function POST(request: Request) {
     if (!existing) {
       const hint =
         kvConfigured() || blobConfigured()
-          ? "Code not found — double-check the code or paste the full invite link from your partner."
-          : "Code not found — open the full invite link your partner sent (code-only join needs shared storage on the server).";
+          ? "Code not found — double-check the 6-character code with your partner."
+          : "Code not found — invite codes need shared storage on the server (Vercel Blob or Upstash Redis).";
       return NextResponse.json({ error: hint }, { status: 404 });
     }
     if (existing.members.length >= 2) {
@@ -239,7 +251,7 @@ export async function GET(request: Request) {
       return NextResponse.json(
         {
           error:
-            "Code not found — ask your partner to send a new invite link or double-check the code.",
+            "Code not found — ask your partner for a new invite code or double-check the one you entered.",
         },
         { status: 404 },
       );

@@ -44,8 +44,6 @@ import {
   getPartner,
   getDefaultSpokenLang,
   getRecordSpokenLang,
-  getStoredInviteToken,
-  inviteUrl,
   mergeLessons,
   setRecordSpokenLangOverride,
 } from "@/lib/couple-client";
@@ -520,7 +518,6 @@ function RecordContent() {
   if (!state || !me) return null;
 
   const inviteCode = state.session.inviteCode;
-  const inviteLink = inviteUrl(inviteCode, getStoredInviteToken());
 
   const denied = status === "denied";
   const isRequesting = status === "requesting" || status === "idle";
@@ -611,15 +608,15 @@ function RecordContent() {
             type="button"
             onClick={async () => {
               try {
-                await navigator.clipboard.writeText(inviteLink);
+                await navigator.clipboard.writeText(inviteCode);
               } catch {
                 // ignore
               }
               setInviteCopied(true);
               setTimeout(() => setInviteCopied(false), 1500);
             }}
-            title={inviteCopied ? "Copied!" : "Copy invite link"}
-            aria-label="Copy invite link"
+            title={inviteCopied ? "Copied!" : "Copy invite code"}
+            aria-label="Copy invite code"
           >
             {inviteCopied ? (
               <AppIcon icon={Check} size={14} className="app-icon-accent" />

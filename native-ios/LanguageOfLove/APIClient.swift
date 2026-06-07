@@ -117,13 +117,43 @@ struct APIClient {
         return res.session
     }
 
-    func sendInvite(to: String, starterName: String, code: String, link: String) async throws {
-        let _: SendInviteResponse = try await request("/api/send-invite", method: "POST", body: [
+    enum SendInviteOutcome {
+        case sent
+        case notConfigured
+    }
+
+    func sendInvite(to: String, starterName: String, code: String) async throws -> SendInviteOutcome {
+        guard let url = URL(string: "/api/send-invite", relativeTo: baseURL) else {
+            throw APIError.invalidURL
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
             "to": to,
             "starterName": starterName,
             "code": code,
-            "link": link,
         ])
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.decoding }
+
+        if http.statusCode == 503,
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           obj["configured"] as? Bool == false {
+            return .notConfigured
+        }
+
+        if http.statusCode >= 400 {
+            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let err = obj["error"] as? String {
+                throw APIError.server(err)
+            }
+            throw APIError.server("Request failed (\(http.statusCode))")
+        }
+
+        return .sent
     }
 
     func fetchLessons(coupleId: String) async throws -> [Lesson] {

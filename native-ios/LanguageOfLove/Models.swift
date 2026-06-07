@@ -135,24 +135,24 @@ enum LanguageCatalog {
         supported.first { $0.code == code }?.displayName ?? code.uppercased()
     }
 
-    static func flagEmoji(for code: String) -> String {
-        switch code {
-        case "en": return "🇺🇸"
-        case "es": return "🇪🇸"
-        case "fr": return "🇫🇷"
-        case "de": return "🇩🇪"
-        case "it": return "🇮🇹"
-        case "pt": return "🇧🇷"
-        case "zh-CN": return "🇨🇳"
-        case "zh-TW": return "🇹🇼"
-        case "ko": return "🇰🇷"
-        case "ja": return "🇯🇵"
-        case "hi": return "🇮🇳"
-        case "ar": return "🇸🇦"
-        case "ru": return "🇷🇺"
-        case "tr": return "🇹🇷"
-        case "vi": return "🇻🇳"
-        default: return "🌐"
+    static func langAbbrev(for code: String) -> String {
+        let norm = LanguageCatalog.normalizeLangCode(code)
+        switch norm {
+        case "en": return "EN"
+        case "es": return "ES"
+        case "fr": return "FR"
+        case "de": return "DE"
+        case "it": return "IT"
+        case "pt": return "PT"
+        case "zh-CN", "zh-TW": return "ZH"
+        case "ko": return "KO"
+        case "ja": return "JA"
+        case "hi": return "HI"
+        case "ar": return "AR"
+        case "ru": return "RU"
+        case "tr": return "TR"
+        case "vi": return "VI"
+        default: return String(norm.prefix(2)).uppercased()
         }
     }
 }

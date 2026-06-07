@@ -12,7 +12,6 @@ export async function POST(request: Request) {
     to?: string;
     starterName?: string;
     code?: string;
-    link?: string;
   };
 
   try {
@@ -24,13 +23,12 @@ export async function POST(request: Request) {
   const to = body.to?.trim() ?? "";
   const starterName = body.starterName?.trim() || "Your partner";
   const code = body.code?.trim().toUpperCase() ?? "";
-  const link = body.link?.trim() ?? "";
 
   if (!to || !isValidEmail(to)) {
     return NextResponse.json({ error: "Valid partner email is required" }, { status: 400 });
   }
-  if (code.length !== 6 || !link) {
-    return NextResponse.json({ error: "Invite code and link are required" }, { status: 400 });
+  if (code.length !== 6) {
+    return NextResponse.json({ error: "Invite code must be 6 characters" }, { status: 400 });
   }
 
   if (!process.env.RESEND_API_KEY?.trim()) {
@@ -43,31 +41,26 @@ export async function POST(request: Request) {
   const from =
     process.env.RESEND_FROM_EMAIL?.trim() ??
     "Language of Love <hello@languageoflove.app>";
-  const subject = `${starterName} invited you to Language of Love`;
+  const subject = `${starterName} invited you to language of love`;
 
   const text = [
-    `${starterName} set up a shared Language of Love space for you two.`,
+    `${starterName} set up a shared language of love space for you two.`,
     "",
-    `Your invite code: ${code}`,
+    "your invite code",
     "",
-    `Open your invite link to join:`,
-    link,
+    code,
     "",
-    "See you there",
+    "download language of love, tap join partner, and enter this code. your welcome lesson will be waiting!",
   ].join("\n");
 
   const html = `
-    <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; max-width: 480px; margin: 0 auto; color: #15110D; line-height: 1.6;">
-      <p style="font-size: 16px;">${starterName} set up a shared <strong>Language of Love</strong> space for you two.</p>
+    <div style="font-family: Helvetica, Arial, sans-serif; font-weight: 400; max-width: 480px; margin: 0 auto; color: #15110D; line-height: 1.6;">
+      <p style="font-size: 16px; font-weight: 400; text-transform: lowercase;">${starterName} set up a shared language of love space for you two.</p>
       <div style="margin: 28px 0; padding: 24px; background: #FFFFFF; border-radius: 20px; border: 1px solid #E8E4DC; text-align: center;">
-        <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: #8B8378;">Your invite code</p>
-        <p style="margin: 0; font-family: ui-monospace, 'SF Mono', monospace; font-size: 32px; font-weight: 700; letter-spacing: 0.35em; color: #15110D;">${code}</p>
+        <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.04em; font-weight: 400; text-transform: lowercase; color: #8B8378;">your invite code</p>
+        <p style="margin: 0; font-family: Helvetica, Arial, sans-serif; font-size: 32px; font-weight: 400; letter-spacing: 0.35em; color: #15110D;">${code}</p>
       </div>
-      <p style="font-size: 15px;">Tap below to join — your welcome lesson will be waiting.</p>
-      <p style="margin: 24px 0;">
-        <a href="${link}" style="display: inline-block; padding: 14px 24px; background: #007AFF; color: #FFFFFF; text-decoration: none; border-radius: 12px; font-weight: 600;">Join ${starterName}</a>
-      </p>
-      <p style="font-size: 13px; color: #8B8378;">Or paste this link: ${link}</p>
+      <p style="font-size: 15px; font-weight: 400; text-transform: lowercase;">download language of love, tap join partner, and enter this code. your welcome lesson will be waiting!</p>
     </div>
   `.trim();
 

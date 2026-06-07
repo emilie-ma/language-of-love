@@ -1,5 +1,22 @@
 import SwiftUI
 
+/// Two-letter badge — matches web `LanguageBadge` / Mobbin-style labels (no flag emojis).
+struct LanguageBadge: View {
+    let code: String
+
+    var body: some View {
+        Text(LanguageCatalog.langAbbrev(for: code))
+            .font(.system(size: 10, weight: .semibold))
+            .tracking(0.4)
+            .foregroundStyle(LOLTheme.textSecondary)
+            .frame(minWidth: 28)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(LOLTheme.textSecondary.opacity(0.12))
+            .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+    }
+}
+
 /// Compact row on the form — tap to open the full language picker sheet.
 struct LanguagePickerRow: View {
     let label: String
@@ -19,8 +36,7 @@ struct LanguagePickerRow: View {
                 showSheet = true
             } label: {
                 HStack(spacing: 12) {
-                    Text(LanguageCatalog.flagEmoji(for: selection))
-                        .font(.system(size: 26))
+                    LanguageBadge(code: selection)
 
                     Text(LanguageCatalog.displayName(for: selection))
                         .font(.system(size: 17, weight: .medium))
@@ -171,8 +187,7 @@ struct LanguageSelectSheet: View {
             dismiss()
         } label: {
             HStack(spacing: 14) {
-                Text(LanguageCatalog.flagEmoji(for: lang.code))
-                    .font(.system(size: 28))
+                LanguageBadge(code: lang.code)
 
                 Text(lang.displayName)
                     .font(.system(size: 17, weight: isSelected ? .semibold : .regular))

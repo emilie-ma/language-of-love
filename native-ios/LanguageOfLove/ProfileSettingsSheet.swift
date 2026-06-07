@@ -42,9 +42,9 @@ struct ProfileSettingsSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(LOLTheme.textSecondary)
 
-                    LanguagePickerRow(label: "I teach", selection: $speaks, otherSelection: $learning)
+                    LanguagePickerRow(label: "I'm teaching", selection: $speaks, otherSelection: $learning)
 
-                    LanguagePickerRow(label: "I want to learn", selection: $learning, otherSelection: $speaks)
+                    LanguagePickerRow(label: "I'm learning", selection: $learning, otherSelection: $speaks)
                 }
                 .padding(24)
             }

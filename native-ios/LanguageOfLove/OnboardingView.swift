@@ -4,11 +4,11 @@ struct OnboardingView: View {
     enum Mode { case form, invite }
     enum FormKind: String, CaseIterable {
         case start = "Start"
-        case join = "Join"
+        case join = "Join partner"
     }
 
     enum Field: Hashable {
-        case name, email, partnerEmail, inviteCode, inviteLink
+        case name, email, partnerEmail, inviteCode
     }
 
     @EnvironmentObject private var session: SessionStore
@@ -22,12 +22,17 @@ struct OnboardingView: View {
     @State private var learning = "es"
     @State private var partnerEmail = ""
     @State private var inviteCode = ""
-    @State private var inviteLinkPaste = ""
 
     @State private var loading = false
     @State private var error: String?
     @State private var createdCode = ""
-    @State private var createdToken: String?
+    @State private var copiedCode = false
+    @State private var emailStatus: EmailStatus = .idle
+    @State private var emailError: String?
+
+    private enum EmailStatus {
+        case idle, sending, sent, manual, error
+    }
 
     @FocusState private var focusedField: Field?
 
@@ -114,7 +119,7 @@ struct OnboardingView: View {
                     }
                 } label: {
                     Text(option.rawValue)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: option == .join ? 14 : 16, weight: .semibold))
                         .foregroundStyle(kind == option ? LOLTheme.textPrimary : LOLTheme.textSecondary)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -149,15 +154,17 @@ struct OnboardingView: View {
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(LOLTheme.textPrimary)
 
-            Text(stepSubtitle)
-                .font(.system(size: 15))
-                .foregroundStyle(LOLTheme.textSecondary)
+            if !stepSubtitle.isEmpty {
+                Text(stepSubtitle)
+                    .font(.system(size: 15))
+                    .foregroundStyle(LOLTheme.textSecondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var stepTitle: String {
-        if kind == .join { return "Join your partner" }
+        if kind == .join { return "Join partner" }
         switch step {
         case 0: return "About you"
         case 1: return "Languages"
@@ -167,12 +174,12 @@ struct OnboardingView: View {
 
     private var stepSubtitle: String {
         if kind == .join {
-            return "Enter the invite code your partner sent you."
+            return "Enter the 6-character invite code your partner shared."
         }
         switch step {
         case 0: return "We'll use this to set up your couple space."
-        case 1: return "Tap each row to pick a language from the list."
-        default: return "We'll send them an invite automatically."
+        case 1: return ""
+        default: return "We'll email your partner their invite code."
         }
     }
 
@@ -201,10 +208,16 @@ struct OnboardingView: View {
                 .autocorrectionDisabled()
                 .submitLabel(.done)
         case 1:
-            LanguagePickerRow(label: "I teach", selection: $speaks, otherSelection: $learning)
+            LanguagePickerRow(label: "I'm teaching", selection: $speaks, otherSelection: $learning)
 
-            LanguagePickerRow(label: "I want to learn", selection: $learning, otherSelection: $speaks)
+            LanguagePickerRow(label: "I'm learning", selection: $learning, otherSelection: $speaks)
         default:
+            UnderlineField(title: "Your email", placeholder: "you@example.com", text: $email, focus: $focusedField, equals: .email)
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
             UnderlineField(title: "Partner's email", placeholder: "partner@example.com", text: $partnerEmail, focus: $focusedField, equals: .partnerEmail)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
@@ -224,11 +237,6 @@ struct OnboardingView: View {
                 .onChange(of: inviteCode) { _, new in
                     inviteCode = String(new.uppercased().prefix(6))
                 }
-
-            UnderlineField(title: "Invite link", placeholder: "Optional — paste full link", text: $inviteLinkPaste, focus: $focusedField, equals: .inviteLink)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .keyboardType(.URL)
         }
     }
 
@@ -289,8 +297,14 @@ struct OnboardingView: View {
                 .background(LOLTheme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
 
-                ShareLink(item: AppViewModel.inviteLink(code: createdCode, token: createdToken)) {
-                    Text("Share invite link")
+                Button {
+                    UIPasteboard.general.string = createdCode
+                    copiedCode = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        copiedCode = false
+                    }
+                } label: {
+                    Text(copiedCode ? "Copied" : "Copy code")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity)
@@ -298,11 +312,33 @@ struct OnboardingView: View {
                         .background(LOLTheme.accent)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
+                .buttonStyle(.plain)
 
-                Text("Your partner can join while you record your first lesson.")
-                    .font(.system(size: 15))
-                    .foregroundStyle(LOLTheme.textSecondary)
-                    .multilineTextAlignment(.center)
+                if emailStatus == .sent {
+                    Text("Invite email sent to \(partnerEmail.trimmingCharacters(in: .whitespaces))")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LOLTheme.accent)
+                        .multilineTextAlignment(.center)
+                } else if emailStatus == .sending {
+                    Text("Sending invite email…")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LOLTheme.textSecondary)
+                } else if emailStatus == .manual {
+                    Text("Email isn't set up on the server — copy the code and send it to your partner.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LOLTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                } else if emailStatus == .error {
+                    Text(emailError ?? "Could not send invite email. Copy the code and share it manually.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                } else {
+                    Text("Share this code with your partner so they can tap Join partner.")
+                        .font(.system(size: 15))
+                        .foregroundStyle(LOLTheme.textSecondary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.top, 32)
@@ -328,40 +364,13 @@ struct OnboardingView: View {
     private var canAdvance: Bool {
         if kind == .join {
             return !name.trimmingCharacters(in: .whitespaces).isEmpty
-                && parsedInviteCode.count == 6
+                && inviteCode.trimmingCharacters(in: .whitespaces).count == 6
         }
         switch step {
-        case 0: return !name.trimmingCharacters(in: .whitespaces).isEmpty && email.contains("@")
+        case 0: return !name.trimmingCharacters(in: .whitespaces).isEmpty && isValidEmail(email)
         case 1: return !learning.isEmpty && learning != speaks
-        default: return partnerEmail.contains("@")
+        default: return isValidEmail(email) && isValidEmail(partnerEmail)
         }
-    }
-
-    private var parsedInviteCode: String {
-        if inviteCode.trimmingCharacters(in: .whitespaces).count == 6 {
-            return inviteCode.uppercased()
-        }
-        return parseInviteLink(inviteLinkPaste).code ?? ""
-    }
-
-    private var parsedToken: String? {
-        parseInviteLink(inviteLinkPaste).token
-    }
-
-    private func parseInviteLink(_ input: String) -> (code: String?, token: String?) {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return (nil, nil) }
-
-        let urlString = trimmed.contains("://") ? trimmed : "https://invite.local?\(trimmed)"
-        guard let url = URL(string: urlString),
-              let comp = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return (nil, nil)
-        }
-        let code = (comp.queryItems?.first { $0.name == "code" || $0.name == "join" }?.value ?? "")
-            .trimmingCharacters(in: .whitespaces)
-            .uppercased()
-        let token = comp.queryItems?.first { $0.name == "token" }?.value
-        return (code.count == 6 ? code : nil, token)
     }
 
     private func advance() {
@@ -379,34 +388,62 @@ struct OnboardingView: View {
         Task { await submitCreate() }
     }
 
+    private func isValidEmail(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return false }
+        let parts = trimmed.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              !parts[0].isEmpty,
+              parts[1].contains(".") else { return false }
+        let domainParts = parts[1].split(separator: ".", omittingEmptySubsequences: false)
+        return domainParts.count >= 2 && !domainParts[0].isEmpty && !domainParts.last!.isEmpty
+    }
+
     private func submitCreate() async {
+        let myEmail = email.trimmingCharacters(in: .whitespaces)
+        let partner = partnerEmail.trimmingCharacters(in: .whitespaces)
+
+        guard isValidEmail(myEmail) else {
+            error = "Enter a valid email address for yourself."
+            return
+        }
+        guard isValidEmail(partner) else {
+            error = "Enter a valid partner email address."
+            return
+        }
+
         loading = true
+        emailStatus = .sending
+        emailError = nil
         defer { loading = false }
         do {
             let res = try await api.createCouple(
                 name: name.trimmingCharacters(in: .whitespaces),
-                email: email.trimmingCharacters(in: .whitespaces),
+                email: myEmail,
                 speaks: speaks,
                 learning: learning,
-                partnerEmail: partnerEmail.trimmingCharacters(in: .whitespaces)
+                partnerEmail: partner
             )
             session.save(UserCoupleState(memberId: res.memberId, session: res.session), inviteToken: res.inviteToken)
             session.syncChineseVariant(forLanguageCode: speaks)
             session.syncChineseVariant(forLanguageCode: learning)
             createdCode = res.session.inviteCode
-            createdToken = res.inviteToken
-
-            let link = AppViewModel.inviteLink(code: res.session.inviteCode, token: res.inviteToken)
-            try? await api.sendInvite(
-                to: partnerEmail.trimmingCharacters(in: .whitespaces),
-                starterName: name,
-                code: res.session.inviteCode,
-                link: link
-            )
-
             mode = .invite
+
+            switch try await api.sendInvite(to: partner, starterName: name, code: res.session.inviteCode) {
+            case .sent:
+                emailStatus = .sent
+            case .notConfigured:
+                emailStatus = .manual
+            }
         } catch {
-            self.error = error.localizedDescription
+            if mode == .invite {
+                emailStatus = .error
+                emailError = error.localizedDescription
+            } else {
+                self.error = error.localizedDescription
+                emailStatus = .idle
+            }
         }
     }
 
@@ -415,9 +452,9 @@ struct OnboardingView: View {
         defer { loading = false }
         do {
             let res = try await api.joinCouple(
-                code: parsedInviteCode,
+                code: inviteCode.uppercased(),
                 name: name.trimmingCharacters(in: .whitespaces),
-                inviteToken: parsedToken ?? session.inviteToken
+                inviteToken: nil
             )
             session.save(UserCoupleState(memberId: res.memberId, session: res.session))
             if let member = session.currentMember {
