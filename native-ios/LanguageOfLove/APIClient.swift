@@ -21,6 +21,20 @@ struct APIClient {
         self.baseURL = baseURL
     }
 
+    private func serverErrorMessage(data: Data, status: Int) -> String {
+        if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let err = obj["error"] as? String,
+           !err.isEmpty {
+            return err
+        }
+        let plain = String(data: data, encoding: .utf8) ?? ""
+        if status == 413 || plain.localizedCaseInsensitiveContains("entity too large")
+            || plain.localizedCaseInsensitiveContains("payload too large") {
+            return "Recording too large — try shorter clips or re-record."
+        }
+        return "Request failed (\(status))"
+    }
+
     private func request<T: Decodable>(
         _ path: String,
         method: String = "GET",
@@ -37,11 +51,7 @@ struct APIClient {
 
         let (data, response) = try await URLSession.shared.data(for: req)
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 {
-            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let err = obj["error"] as? String {
-                throw APIError.server(err)
-            }
-            throw APIError.server("Request failed (\(http.statusCode))")
+            throw APIError.server(serverErrorMessage(data: data, status: http.statusCode))
         }
 
         do {
@@ -146,11 +156,7 @@ struct APIClient {
         }
 
         if http.statusCode >= 400 {
-            if let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               let err = obj["error"] as? String {
-                throw APIError.server(err)
-            }
-            throw APIError.server("Request failed (\(http.statusCode))")
+            throw APIError.server(serverErrorMessage(data: data, status: http.statusCode))
         }
 
         return .sent

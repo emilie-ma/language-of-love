@@ -5,6 +5,7 @@ enum LucideIconKind {
     case userRound
     case refreshCw
     case rotateCcw
+    case dices
     case x
     case check
     case zap
@@ -75,6 +76,20 @@ struct LucideIconShape: Shape {
             path.move(to: p(3, 16))
             path.addLine(to: p(3, 21))
             path.addLine(to: p(8, 21))
+
+        case .dices:
+            // Lucide "dices" — two dice, new phrase shuffle.
+            path.addRoundedRect(
+                in: CGRect(x: p(3, 3).x, y: p(3, 3).y, width: r(10), height: r(10)),
+                cornerSize: CGSize(width: r(2), height: r(2))
+            )
+            path.addRoundedRect(
+                in: CGRect(x: p(11, 11).x, y: p(11, 11).y, width: r(10), height: r(10)),
+                cornerSize: CGSize(width: r(2), height: r(2))
+            )
+            path.addEllipse(in: CGRect(x: p(6, 6).x, y: p(6, 6).y, width: r(1.5), height: r(1.5)))
+            path.addEllipse(in: CGRect(x: p(14, 14).x, y: p(14, 14).y, width: r(1.5), height: r(1.5)))
+            path.addEllipse(in: CGRect(x: p(17, 17).x, y: p(17, 17).y, width: r(1.5), height: r(1.5)))
 
         case .x:
             path.move(to: p(18, 6))

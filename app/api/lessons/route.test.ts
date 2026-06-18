@@ -121,4 +121,20 @@ describe("POST /api/lessons", () => {
     const data = (await res.json()) as { error: string };
     expect(data.error).toMatch(/too large/i);
   });
+
+  it("rejects parsed JSON body over size limit", async () => {
+    const session = await seedCouple();
+    const huge = "data:video/webm;base64," + "A".repeat(MAX_LESSON_BODY_BYTES);
+    const res = await lessonRequest({
+      coupleId: session.coupleId,
+      topic: "freeform",
+      script: ["x"],
+      segments: [{ id: "s1", videoBase64: huge, durationMs: 1000 }],
+      createdBy: "Alex",
+      createdByRole: "starter",
+    });
+    expect(res.status).toBe(413);
+    const data = (await res.json()) as { error: string };
+    expect(data.error).toMatch(/too large/i);
+  });
 });

@@ -307,10 +307,12 @@ final class RecordViewModel: ObservableObject {
             var payloadSegments: [[String: Any]] = []
             var allCues: [String] = []
             var totalMs = 0
+            var compressedSizes: [Int] = []
 
             for seg in segments {
-                let data = try Data(contentsOf: seg.fileURL)
-                let base64 = "data:video/quicktime;base64," + data.base64EncodedString()
+                let compressed = try await VideoSegmentEncoder.compressedMP4(from: seg.fileURL)
+                compressedSizes.append(compressed.count)
+                let base64 = "data:video/mp4;base64," + compressed.base64EncodedString()
                 payloadSegments.append([
                     "id": seg.id,
                     "videoBase64": base64,
@@ -318,6 +320,16 @@ final class RecordViewModel: ObservableObject {
                 ])
                 allCues.append(seg.cue)
                 totalMs += seg.durationMs
+            }
+
+            let avgRaw = compressedSizes.isEmpty ? 0 : compressedSizes.reduce(0, +) / compressedSizes.count
+            let estimatedBytes = VideoSegmentEncoder.estimatedUploadBytes(
+                segmentCount: payloadSegments.count,
+                averageRawBytes: avgRaw
+            )
+            if estimatedBytes > 3_900_000 {
+                error = "Recording too large — try shorter clips or re-record at least one phrase."
+                return false
             }
 
             let spoken = appModel.spokenLanguageCode()
@@ -406,6 +418,7 @@ struct RecordView: View {
             if let pending = model.pendingSegment {
                 PendingClipPlayer(url: pending.fileURL)
                     .id(pending.id)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
             if model.ringLightEnabled, model.pendingSegment == nil {
@@ -642,7 +655,7 @@ struct RecordView: View {
                             Button {
                                 Task { await model.rerollCue(appModel: appModel) }
                             } label: {
-                                LucideIconView(kind: .refreshCw, size: 22, color: .white.opacity(0.6))
+                                LucideIconView(kind: .dices, size: 22, color: .white.opacity(0.75))
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }

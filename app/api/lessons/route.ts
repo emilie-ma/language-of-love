@@ -63,6 +63,15 @@ export async function POST(request: Request) {
       { status: 400 },
     );
   }
+
+  const bodyBytes = JSON.stringify(body).length;
+  if (bodyBytes > MAX_LESSON_BODY_BYTES) {
+    return NextResponse.json(
+      { error: "Recording too large — try shorter clips or re-record." },
+      { status: 413 },
+    );
+  }
+
   const {
     coupleId,
     topic,

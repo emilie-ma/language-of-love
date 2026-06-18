@@ -172,13 +172,13 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         var attempts: [(AVCaptureSession.Preset, Bool)] = []
         if preferAudio {
             attempts.append(contentsOf: [
-                (.medium, true),
                 (.vga640x480, true),
+                (.medium, true),
             ])
         }
         attempts.append(contentsOf: [
-            (.medium, false),
             (.vga640x480, false),
+            (.medium, false),
         ])
 
         for (preset, withAudio) in attempts {
