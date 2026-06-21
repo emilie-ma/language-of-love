@@ -44,6 +44,7 @@ import {
 } from "@/lib/lesson-practice";
 import { useCouple } from "@/lib/hooks";
 import { rubyPairsFromWord } from "@/lib/pinyin-ruby";
+import { breakdownTooGranular } from "@/lib/breakdown-align";
 import type {
   Lesson,
   LessonSegment,
@@ -52,7 +53,7 @@ import type {
 
 type Drill = PracticeDrill;
 
-import { breakdownTooGranular } from "@/lib/breakdown-align";
+function lessonSegments(lesson: Lesson): LessonSegment[] | null {
   if (lesson.segments?.length) return lesson.segments;
   if (lesson.videoDataUrl) {
     return [
