@@ -11,7 +11,7 @@ import {
   getPartner,
   mergeLessons,
 } from "@/lib/couple-client";
-import { isLessonAuthor } from "@/lib/lesson-utils";
+import { inboxLessons } from "@/lib/lesson-utils";
 import { useCouple } from "@/lib/hooks";
 import type { Lesson } from "@/lib/types";
 
@@ -66,7 +66,7 @@ function LessonsContent() {
         searchParams.get("partner") ??
         partner?.name ??
         "your partner";
-      setSentToast(`Your lesson is with ${name}`);
+      setSentToast(`Sent to ${name} — they'll practice it in their lessons`);
       const t = window.setTimeout(() => setSentToast(null), 4000);
       return () => window.clearTimeout(t);
     }
@@ -76,12 +76,14 @@ function LessonsContent() {
     if (!state) return;
     try {
       const res = await fetch(
-        `/api/lessons?coupleId=${state.session.coupleId}`,
+        `/api/lessons?coupleId=${state.session.coupleId}&memberId=${encodeURIComponent(state.memberId)}`,
       );
       const data = await res.json();
-      setLessons(mergeLessons(state.session.coupleId, data.lessons ?? []));
+      const merged = mergeLessons(state.session.coupleId, data.lessons ?? []);
+      setLessons(inboxLessons(merged, state));
     } catch {
-      setLessons(mergeLessons(state.session.coupleId, []));
+      const merged = mergeLessons(state.session.coupleId, []);
+      setLessons(inboxLessons(merged, state));
     }
   }, [state]);
 
@@ -109,9 +111,8 @@ function LessonsContent() {
 
         {lessons.length === 0 ? (
           <p className="journal-empty">
-            Your shared journal is empty — record a tiny clip and it&apos;ll
-            appear here once you send it
-            {partner ? ` to ${partner.name}` : ""}.
+            When {partner?.name ?? "your partner"} sends you a lesson, it&apos;ll
+            show up here for you to practice.
           </p>
         ) : (
           groups.map((group, gi) => (
@@ -120,26 +121,16 @@ function LessonsContent() {
                 <h2 className="journal-date-group">{group.label}</h2>
               )}
               <div className="journal-timeline">
-                {group.items.map((l) => {
-                  const author = isLessonAuthor(l, state);
-                  const href = author
-                    ? `/practice/${l.id}?preview=1`
-                    : `/practice/${l.id}`;
-                  return (
-                    <JournalRow key={l.id} lesson={l}>
-                      <JournalCard
-                        lesson={l}
-                        role={author ? "author" : "recipient"}
-                        displayName={
-                          author
-                            ? (partner?.name ?? "your partner")
-                            : `From ${l.createdBy}`
-                        }
-                        href={href}
-                      />
-                    </JournalRow>
-                  );
-                })}
+                {group.items.map((l) => (
+                  <JournalRow key={l.id} lesson={l}>
+                    <JournalCard
+                      lesson={l}
+                      role="recipient"
+                      displayName={`From ${l.createdBy}`}
+                      href={`/practice/${l.id}`}
+                    />
+                  </JournalRow>
+                ))}
               </div>
             </section>
           ))

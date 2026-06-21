@@ -1,5 +1,17 @@
 export type CoupleRole = "starter" | "partner";
 
+/** Who speaks this line in a 4-turn situational conversation. */
+export type ConversationRole = "teacher" | "learner";
+
+/** One turn in a conversation script — used when generating cues and saving lessons. */
+export interface ConversationTurnInput {
+  role: ConversationRole;
+  cue: string;
+  hint: string;
+  /** For learner turns — the teacher question they are answering. */
+  promptContext?: string;
+}
+
 export interface CoupleMember {
   id: string;
   name: string;
@@ -58,6 +70,10 @@ export interface PhraseEntry {
   breakdown?: WordBreakdown[];
   /** Character set used when breakdown was generated. */
   chineseVariant?: ChineseVariant;
+  /** teacher = ask/listen; learner = partner responds in practice. */
+  turnRole?: ConversationRole;
+  /** Teacher line the learner turn answers — shown in respond drills. */
+  promptContext?: string;
 }
 
 export type PhraseSource =
@@ -126,6 +142,11 @@ export interface Lesson {
   kind?: LessonKind;
   /** Simplified vs traditional hanzi for cues and breakdowns. */
   chineseVariant?: ChineseVariant;
+  /** Practical scenario id (vacation, restaurant, …). */
+  scenarioId?: string;
+  scenarioLabel?: string;
+  /** Role per phrase — teacher ask / learner answer. */
+  conversationRoles?: ConversationRole[];
   /** ISO timestamp when the recipient finished practice. */
   practicedAt?: string;
   /** 0–100 practice completion for partial progress. */

@@ -1,0 +1,88 @@
+/** Practical situational scenarios — dice picks one, then a 4-turn Q/A conversation loads. */
+
+export interface Scenario {
+  id: string;
+  label: string;
+  /** Short label on the record screen. */
+  chip: string;
+  /** Passed to AI when generating a conversation script. */
+  promptHint: string;
+}
+
+export const SCENARIOS: readonly Scenario[] = [
+  {
+    id: "vacation",
+    label: "Vacation & travel",
+    chip: "Vacation",
+    promptHint:
+      "traveling together — directions, hotel, getting around a new city",
+  },
+  {
+    id: "restaurant",
+    label: "Restaurant",
+    chip: "Restaurant",
+    promptHint: "dining out — getting a table, ordering food, asking for the bill",
+  },
+  {
+    id: "airport",
+    label: "Airport",
+    chip: "Airport",
+    promptHint: "at the airport — check-in, gate, luggage, boarding",
+  },
+  {
+    id: "shopping",
+    label: "Shopping",
+    chip: "Shopping",
+    promptHint: "buying something — sizes, prices, trying things on, paying",
+  },
+  {
+    id: "taxi",
+    label: "Taxi & transport",
+    chip: "Transport",
+    promptHint: "getting a ride — taxi, metro, telling the driver where to go",
+  },
+  {
+    id: "hotel",
+    label: "Hotel",
+    chip: "Hotel",
+    promptHint: "hotel stay — check-in, room key, breakfast, checkout",
+  },
+  {
+    id: "grocery",
+    label: "At the grocery store",
+    chip: "Grocery",
+    promptHint:
+      "grocery shopping — finding items, asking about produce, checkout",
+  },
+  {
+    id: "library",
+    label: "At the library",
+    chip: "Library",
+    promptHint:
+      "at the library — finding books, borrowing, library card, quiet rules",
+  },
+  {
+    id: "conversation",
+    label: "Getting to know each other",
+    chip: "Conversation",
+    promptHint:
+      "casual couple chat — food preferences, hobbies, likes and dislikes",
+  },
+] as const;
+
+export type ScenarioId = (typeof SCENARIOS)[number]["id"];
+
+export function scenarioById(id: string): Scenario | undefined {
+  return SCENARIOS.find((s) => s.id === id);
+}
+
+export function scenarioLabel(id: string): string {
+  return scenarioById(id)?.label ?? id;
+}
+
+export function pickRandomScenario(excludeId?: string): Scenario {
+  const pool = excludeId
+    ? SCENARIOS.filter((s) => s.id !== excludeId)
+    : [...SCENARIOS];
+  return pool[Math.floor(Math.random() * pool.length)] ?? SCENARIOS[0];
+}

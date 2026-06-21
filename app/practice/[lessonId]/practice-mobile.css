@@ -1,0 +1,243 @@
+/* Mobile partner practice — matches iOS PracticeView */
+
+.practice-mobile-shell {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: #f7f7f8;
+  color: #1e1e24;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.practice-mobile-header {
+  display: grid;
+  grid-template-columns: 44px 1fr 44px;
+  align-items: center;
+  padding: 12px 16px 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  background: #f7f7f8;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.practice-mobile-back {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+
+.practice-mobile-title {
+  font-size: 17px;
+  font-weight: 600;
+  text-align: center;
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.practice-mobile-spacer {
+  width: 36px;
+}
+
+.partner-practice {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.partner-practice-progress {
+  height: 8px;
+  background: #e5e5ea;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.partner-practice-progress-fill {
+  height: 100%;
+  background: #e84d6b;
+  border-radius: 999px;
+  transition: width 0.25s ease;
+}
+
+.partner-practice-step {
+  font-size: 13px;
+  font-weight: 600;
+  color: #737378;
+  text-align: center;
+  margin: 0;
+}
+
+.partner-practice-video {
+  width: 100%;
+  max-height: 200px;
+  border-radius: 12px;
+  background: #000;
+  object-fit: cover;
+}
+
+.partner-practice-phrase {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+  text-align: center;
+}
+
+.partner-practice-context-label {
+  font-size: 12px;
+  color: #737378;
+  margin: 0;
+}
+
+.partner-practice-context {
+  font-size: 15px;
+  margin: 0;
+  color: #1e1e24;
+}
+
+.partner-practice-main-text {
+  width: 100%;
+}
+
+.partner-phrase-size {
+  font-size: 1.5rem;
+  line-height: 1.45;
+}
+
+.partner-practice-meaning {
+  font-size: 15px;
+  color: #737378;
+  margin: 0;
+}
+
+.partner-practice-loading {
+  font-size: 13px;
+  color: #737378;
+  margin: 0;
+}
+
+.partner-breakdown-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.partner-breakdown-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: none;
+  border-radius: 12px;
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.partner-breakdown-row.open {
+  background: #fff;
+}
+
+.partner-breakdown-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.partner-breakdown-gloss {
+  font-size: 14px;
+  font-weight: 500;
+  color: #e84d6b;
+  flex-shrink: 0;
+}
+
+.partner-breakdown-plain {
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.partner-breakdown-plain-py {
+  font-size: 12px;
+  color: #737378;
+}
+
+.partner-practice-input {
+  width: 100%;
+}
+
+.partner-practice-hint {
+  font-size: 14px;
+  color: #737378;
+  text-align: center;
+  margin: 0;
+  line-height: 1.45;
+}
+
+.partner-practice-field {
+  width: 100%;
+  padding: 14px 16px;
+  font-size: 16px;
+  border: 1px solid #e5e5ea;
+  border-radius: 12px;
+  background: #fff;
+  font-family: inherit;
+}
+
+.partner-practice-field:focus {
+  outline: none;
+  border-color: #e84d6b;
+}
+
+.partner-practice-feedback {
+  text-align: center;
+  font-size: 15px;
+  margin: 0;
+}
+
+.partner-practice-feedback.ok {
+  color: #34a853;
+}
+
+.partner-practice-feedback.bad {
+  color: #d93025;
+}
+
+.partner-practice-btn {
+  width: 100%;
+  padding: 16px;
+  font-size: 17px;
+  font-weight: 600;
+  font-family: inherit;
+  color: #fff;
+  background: #e84d6b;
+  border: none;
+  border-radius: 14px;
+  cursor: pointer;
+  margin-top: auto;
+}
+
+.partner-practice-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.partner-practice-btn:not(:disabled):active {
+  transform: scale(0.98);
+}

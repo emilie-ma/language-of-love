@@ -1,9 +1,13 @@
 /**
- * Shared cue/prompt content for recording — static fallbacks, dice seeds,
- * tone rotation, and Anthropic prompt helpers.
+ * Shared cue/prompt content for recording — static fallbacks, scenario dice,
+ * and Anthropic prompt helpers for 4-turn situational conversations.
  */
 
 export type CueTone = "tender" | "conversational" | "playful";
+
+import type { ConversationRole } from "./types";
+import { pickStaticConversationForScenario } from "./conversation-scripts";
+import { pickRandomScenario, scenarioById } from "./scenarios";
 
 export const CUE_TONES: readonly CueTone[] = [
   "tender",
@@ -452,6 +456,21 @@ export interface CueSuggestion {
   cue: string;
   hint: string;
   tone?: CueTone;
+  role?: ConversationRole;
+  promptContext?: string;
+  /** Per-character toned pinyin for Mandarin cues. */
+  ruby?: { char: string; py: string }[];
+}
+
+export function recordLineLabel(role: ConversationRole | undefined): string {
+  if (role === "teacher") return "Question";
+  if (role === "learner") return "Reply";
+  return "";
+}
+
+/** @deprecated use recordLineLabel — kept for imports */
+export function turnLabel(role: ConversationRole | undefined): string {
+  return recordLineLabel(role);
 }
 
 /** First three words — dedupe similar lines in a batch. */
@@ -591,6 +610,85 @@ ${hintInstruction}
 ${chineseRule ? `${chineseRule}\n` : ""}${topicHint ? `- ${topicHint}` : ""}
 
 Return ONLY a JSON object: { "cue": string, "hint": string }`;
+}
+
+export function buildConversationBatchPrompt(opts: {
+  cueLang: string;
+  hintLang: string;
+  sameLang: boolean;
+  count: number;
+  scenarioHint: string;
+  scenarioLabel: string;
+  chineseVariant?: "simplified" | "traditional";
+}): string {
+  const {
+    cueLang,
+    hintLang,
+    sameLang,
+    count,
+    scenarioHint,
+    scenarioLabel,
+    chineseVariant,
+  } = opts;
+  const chineseRule =
+    chineseVariant === "traditional"
+      ? "- Use Traditional Chinese characters (繁體) for cues."
+      : chineseVariant === "simplified"
+        ? "- Use Simplified Chinese characters (简体) for cues."
+        : "";
+  const hintInstruction = sameLang
+    ? `- Hint: empty string for each item — same language as cue.`
+    : `- Hint language: ${hintLang} (short translation, 8-14 words each).`;
+
+  return `Generate exactly ${count} lines for ONE short situational conversation between two people.
+
+Scenario: ${scenarioLabel} — ${scenarioHint}
+
+This is a language lesson. The TEACHER (person recording) teaches their partner a useful real-world conversation — NOT romantic couple talk.
+
+Turn order MUST alternate:
+1. teacher — asks a practical question or makes a request (in ${cueLang})
+2. learner — answers naturally (in ${cueLang})
+3. teacher — follow-up question (in ${cueLang})
+4. learner — answers again (in ${cueLang})
+
+Example theme (vacation): "Excuse me, how do I get to the hotel?" → "Go straight, then turn left…" → "How far is it?" → "About ten minutes on foot."
+
+Constraints:
+- Every "cue" MUST be in ${cueLang} — natural spoken language, 6-18 words.
+${hintInstruction}
+- role MUST be "teacher" or "learner" alternating.
+- Practical, polite, real-world — directions, ordering, shopping, travel, hotel, transport.
+- NO romantic lines, NO "I love you", NO mushy couple chat.
+- Lines must connect logically — each answer responds to the previous question.
+${chineseRule ? `${chineseRule}\n` : ""}
+Return ONLY a JSON array of ${count} objects:
+[{ "cue": string, "hint": string, "role": "teacher"|"learner" }, ...]`;
+}
+
+export function pickStaticConversationBatch(
+  scenarioId: string,
+  partnerLearning: string,
+  speakerNative: string,
+  chineseVariant?: ChineseVariant,
+): CueSuggestion[] {
+  const turns = pickStaticConversationForScenario(
+    scenarioId,
+    partnerLearning,
+    speakerNative,
+    chineseVariant,
+  );
+  return turns.map((t) => ({
+    cue: t.cue,
+    hint: t.hint,
+    role: t.role,
+    promptContext: t.promptContext,
+    tone: "conversational" as CueTone,
+  }));
+}
+
+export function pickScenarioForDice(excludeId?: string): string {
+  return pickRandomScenario(excludeId).id;
 }
 
 export function buildCueBatchAnthropicPrompt(opts: {

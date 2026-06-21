@@ -1,0 +1,43 @@
+.ruby-hanzi {
+  display: inline;
+  line-height: 1.65;
+  word-break: break-word;
+}
+
+.ruby-hanzi ruby {
+  ruby-align: center;
+}
+
+.ruby-hanzi rt {
+  font-size: 0.46em;
+  font-weight: 500;
+  color: var(--ruby-pinyin, #8b8378);
+  letter-spacing: 0;
+  user-select: none;
+  line-height: 1.1;
+}
+
+.ruby-hanzi.on-dark rt {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.ruby-hanzi.on-dark {
+  color: white;
+}
+
+.ruby-hanzi.phrase-size {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.ruby-hanzi.phrase-size rt {
+  font-size: 0.42em;
+}
+
+.ruby-hanzi.compact rt {
+  font-size: 0.5em;
+}
+
+.breakdown-hanzi-ruby ruby {
+  margin: 0 0.04em;
+}

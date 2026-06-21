@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { applyHanziForLang, isChineseLang, normalizeChineseVariant } from "@/lib/chinese";
-import { breakdownPhrase } from "@/lib/chinese-breakdown";
+import { breakdownPhraseWords } from "@/lib/word-breakdown";
 import type { ChineseVariant, WordBreakdown } from "@/lib/types";
 
 interface Body {
@@ -27,18 +27,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ breakdowns: [] });
   }
 
-  if (!isChineseLang(spokenLang)) {
-    return NextResponse.json({
-      breakdowns: phraseList.map(() => [] as WordBreakdown[]),
-      source: "skipped",
-    });
-  }
-
   const apiKey = process.env.ANTHROPIC_API_KEY;
   const breakdowns: WordBreakdown[][] = [];
 
   for (const phrase of phraseList) {
-    const words = await breakdownPhrase(
+    const words = await breakdownPhraseWords(
       phrase,
       spokenLang,
       learnerNative,
@@ -48,7 +41,9 @@ export async function POST(request: Request) {
     breakdowns.push(
       words.map((w) => ({
         ...w,
-        hanzi: applyHanziForLang(w.hanzi, spokenLang, variant),
+        hanzi: isChineseLang(spokenLang)
+          ? applyHanziForLang(w.hanzi, spokenLang, variant)
+          : w.hanzi,
       })),
     );
   }

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { MAX_LESSON_BODY_BYTES, POST } from "./route";
-import { resetMemoryStoreForTests, saveCouple } from "@/lib/server-store";
-import type { CoupleSession } from "@/lib/types";
+import { GET, MAX_LESSON_BODY_BYTES, POST } from "./route";
+import { resetMemoryStoreForTests, saveCouple, saveLesson } from "@/lib/server-store";
+import type { CoupleSession, Lesson } from "@/lib/types";
 
 afterEach(() => {
   resetMemoryStoreForTests();
@@ -136,5 +136,42 @@ describe("POST /api/lessons", () => {
     expect(res.status).toBe(413);
     const data = (await res.json()) as { error: string };
     expect(data.error).toMatch(/too large/i);
+  });
+});
+
+describe("GET /api/lessons", () => {
+  it("returns only partner lessons when memberId is provided", async () => {
+    const session = await seedCouple();
+    const mine: Lesson = {
+      id: "lesson_mine",
+      coupleId: session.coupleId,
+      topic: "airport",
+      topicLabel: "Airport",
+      script: ["Hello"],
+      phrases: ["Hello"],
+      createdBy: "Alex",
+      authorMemberId: "m1",
+      createdByRole: "starter",
+      createdAt: new Date().toISOString(),
+      kind: "video",
+    };
+    const theirs: Lesson = {
+      ...mine,
+      id: "lesson_theirs",
+      createdBy: "Sam",
+      authorMemberId: "m2",
+      createdByRole: "partner",
+    };
+    await saveLesson(mine);
+    await saveLesson(theirs);
+
+    const res = await GET(
+      new Request(
+        `http://localhost/api/lessons?coupleId=${session.coupleId}&memberId=m1`,
+      ),
+    );
+    expect(res.status).toBe(200);
+    const data = (await res.json()) as { lessons: Lesson[] };
+    expect(data.lessons.map((l) => l.id)).toEqual(["lesson_theirs"]);
   });
 });

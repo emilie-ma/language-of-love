@@ -1,4 +1,4 @@
-import type { PhraseEntry, TranscriptSegment } from "./types";
+import type { ConversationRole, PhraseEntry, TranscriptSegment } from "./types";
 
 /** Fallback path: segment script lines into drill phrases. */
 export function extractPhrases(script: string[]): string[] {
@@ -357,6 +357,21 @@ function matchCueForPhrase(text: string, cues: string[]): string | undefined {
  * Build drill phrases from the on-screen cues that were shown during recording.
  * Used when SpeechRecognition wasn't supported / didn't produce any segments.
  */
+export function phrasesFromConversationTurns(
+  turns: Array<{
+    cue: string;
+    role?: ConversationRole;
+    promptContext?: string;
+  }>,
+): PhraseEntry[] {
+  return turns.slice(0, 4).map((t) => ({
+    text: t.cue,
+    sourceCue: t.cue,
+    turnRole: t.role,
+    promptContext: t.promptContext,
+  }));
+}
+
 export function phrasesFromCues(cues: string[]): PhraseEntry[] {
   const out: PhraseEntry[] = [];
   for (const raw of cues) {

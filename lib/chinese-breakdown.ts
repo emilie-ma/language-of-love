@@ -98,6 +98,13 @@ const WORD_DICT: DictEntry[] = [
   { simplified: "学习", traditional: "學習", pinyin: "xué xí", gloss: "study" },
   { simplified: "谢谢", traditional: "謝謝", pinyin: "xiè xie", gloss: "thank you" },
   { simplified: "请", traditional: "請", pinyin: "qǐng", gloss: "please" },
+  { simplified: "你好", traditional: "你好", pinyin: "nǐ hǎo", gloss: "hi / hello" },
+  { simplified: "请问", traditional: "請問", pinyin: "qǐng wèn", gloss: "may I ask (polite)" },
+  { simplified: "两个", traditional: "兩個", pinyin: "liǎng gè", gloss: "two" },
+  { simplified: "人", traditional: "人", pinyin: "rén", gloss: "person / people" },
+  { simplified: "桌子", traditional: "桌子", pinyin: "zhuō zi", gloss: "table" },
+  { simplified: "用", traditional: "用", pinyin: "yòng", gloss: "use" },
+  { simplified: "用的", traditional: "用的", pinyin: "yòng de", gloss: "for using / used for" },
   { simplified: "对不起", traditional: "對不起", pinyin: "duì bu qǐ", gloss: "sorry" },
   { simplified: "没关系", traditional: "沒關係", pinyin: "méi guān xi", gloss: "no problem" },
   { simplified: "当然", traditional: "當然", pinyin: "dāng rán", gloss: "of course" },
@@ -197,7 +204,8 @@ Include tone-marked pinyin with spaces between syllables (e.g. "jīn tiān").
 Return ONLY JSON: { "words": [ { "gloss": string, "hanzi": string, "pinyin": string, "startChar": number, "endChar": number } ] }
 - startChar/endChar are character indices in the original phrase string (0-based).
 - Cover the full phrase without gaps or overlaps.
-- 2–8 words typical; split naturally for learners.`;
+- Split into intuitive learner chunks (e.g. 你好, 请问, 有, 两个, 人, 用的, 桌子, 吗) — NOT one character per word unless unavoidable.
+- gloss: short meaning in ${langName(learnerNative)} (e.g. "hi/hello", "may I ask", "have").`;
 }
 
 export async function breakdownPhrase(

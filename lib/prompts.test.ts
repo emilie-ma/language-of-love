@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { LESSON_PHRASE_COUNT, pickStaticBatch, phraseKey } from "./prompts";
+import {
+  LESSON_PHRASE_COUNT,
+  pickStaticConversationBatch,
+  pickStaticBatch,
+  phraseKey,
+} from "./prompts";
+
+describe("pickStaticConversationBatch", () => {
+  it("returns 4-turn conversation for vacation", () => {
+    const batch = pickStaticConversationBatch("vacation", "zh-CN", "en");
+    expect(batch).toHaveLength(4);
+    expect(batch.map((b) => b.role)).toEqual([
+      "teacher",
+      "learner",
+      "teacher",
+      "learner",
+    ]);
+    expect(batch[1].promptContext).toBe(batch[0].cue);
+  });
+});
 
 describe("pickStaticBatch", () => {
   it("returns 4 distinct phrases", () => {

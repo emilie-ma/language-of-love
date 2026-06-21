@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import type {
   CoupleRole,
+  ConversationRole,
+  ConversationTurnInput,
   Lesson,
   LessonSegment,
   PhraseEntry,
@@ -11,8 +13,10 @@ import {
   buildPhraseEntriesByResplit,
   buildPhraseEntriesFromTranscript,
   extractPhrases,
+  phrasesFromConversationTurns,
   phrasesFromCues,
 } from "@/lib/phrases";
+import { scenarioLabel as scenarioLabelFor } from "@/lib/scenarios";
 import { topicLabel } from "@/lib/topics";
 import {
   generateId,
@@ -30,7 +34,15 @@ export async function GET(request: Request) {
   if (!coupleId) {
     return NextResponse.json({ error: "coupleId required" }, { status: 400 });
   }
-  const lessons = await listLessons(coupleId);
+  const memberId = searchParams.get("memberId")?.trim();
+  let lessons = await listLessons(coupleId);
+  if (memberId) {
+    lessons = lessons.filter(
+      (l) => l.authorMemberId !== memberId && l.kind !== "starter",
+    );
+  } else {
+    lessons = lessons.filter((l) => l.kind !== "starter");
+  }
   return NextResponse.json({ lessons });
 }
 
@@ -89,6 +101,9 @@ export async function POST(request: Request) {
     authorMemberId,
     createdByRole,
     chineseVariant,
+    scenarioId,
+    scenarioLabel,
+    conversationTurns,
   } = body as {
     coupleId: string;
     topic: string;
@@ -106,6 +121,9 @@ export async function POST(request: Request) {
     authorMemberId?: string;
     createdByRole: CoupleRole;
     chineseVariant?: "simplified" | "traditional";
+    scenarioId?: string;
+    scenarioLabel?: string;
+    conversationTurns?: ConversationTurnInput[];
   };
 
   const couple = await getCouple(coupleId);
@@ -166,9 +184,28 @@ export async function POST(request: Request) {
     }
   }
 
+  if (!phraseEntries.length && conversationTurns?.length) {
+    phraseEntries = phrasesFromConversationTurns(conversationTurns);
+    if (phraseEntries.length) phraseSource = "cues";
+  }
+
   if (!phraseEntries.length && cues && cues.length) {
     phraseEntries = phrasesFromCues(cues);
     if (phraseEntries.length) phraseSource = "cues";
+  }
+
+  // Attach conversation turn metadata when transcript overwrote entries.
+  if (conversationTurns?.length && phraseEntries.length) {
+    phraseEntries = phraseEntries.map((entry, i) => {
+      const turn = conversationTurns[i];
+      if (!turn) return entry;
+      return {
+        ...entry,
+        turnRole: turn.role,
+        promptContext: turn.promptContext,
+        sourceCue: turn.cue,
+      };
+    });
   }
 
   if (!phraseEntries.length) {
@@ -196,19 +233,27 @@ export async function POST(request: Request) {
     ];
   }
 
+  const resolvedScenarioLabel =
+    scenarioLabel?.trim() ||
+    (scenarioId ? scenarioLabelFor(scenarioId) : undefined);
+
   const lesson: Lesson = {
     id: generateId("lesson"),
     coupleId,
-    topic,
+    topic: scenarioId ?? topic,
     topicLabel:
-      topic === "freeform"
+      resolvedScenarioLabel ??
+      (topic === "freeform"
         ? `${phrases.length} phrase${phrases.length === 1 ? "" : "s"}`
-        : topicLabel(topic),
+        : topicLabel(topic)),
     script: script ?? [],
     cues: cues?.length ? cues : undefined,
     phrases,
     phraseEntries,
     phraseSource,
+    scenarioId: scenarioId ?? undefined,
+    scenarioLabel: resolvedScenarioLabel,
+    conversationRoles: conversationTurns?.map((t) => t.role),
     videoDataUrl: videoDataUrl ?? finalSegments?.[0]?.videoBase64,
     segments: finalSegments,
     transcript:

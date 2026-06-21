@@ -1,6 +1,11 @@
 import type { Lesson, LessonSegment, UserCoupleState } from "./types";
 import { getMember } from "./couple-client";
 
+/** Auto-generated welcome lesson — hidden from inbox. */
+export function isStarterLesson(lesson: Lesson): boolean {
+  return lesson.kind === "starter" || lesson.topic === "starter";
+}
+
 /** True when the current member recorded / sent this lesson. */
 export function isLessonAuthor(
   lesson: Lesson,
@@ -18,6 +23,16 @@ export function canPracticeLesson(
   state: UserCoupleState,
 ): boolean {
   return !isLessonAuthor(lesson, state);
+}
+
+/** Inbox: lessons your partner sent for you to practice. */
+export function inboxLessons(
+  lessons: Lesson[],
+  state: UserCoupleState,
+): Lesson[] {
+  return lessons.filter(
+    (l) => !isStarterLesson(l) && canPracticeLesson(l, state),
+  );
 }
 
 /**
