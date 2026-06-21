@@ -66,6 +66,18 @@ struct ProfileSettingsSheet: View {
                     .fontWeight(.semibold)
                 }
             }
+            .safeAreaInset(edge: .bottom) {
+                Button(role: .destructive) {
+                    session.clear()
+                    dismiss()
+                } label: {
+                    Text("Log out")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .padding(.horizontal, 24)
+                .padding(.bottom, 12)
+            }
         }
     }
 

@@ -33,7 +33,7 @@ struct LessonsView: View {
                 .foregroundStyle(LOLTheme.textSecondary)
             Text("No lessons yet")
                 .font(.headline)
-            Text("Record a 4-phrase lesson for \(session.partner?.name ?? "your partner") on the Record tab.")
+            Text("When \(session.partner?.name ?? "your partner") sends you a lesson, it'll show up here to practice.")
                 .font(.subheadline)
                 .foregroundStyle(LOLTheme.textSecondary)
                 .multilineTextAlignment(.center)
@@ -50,7 +50,7 @@ struct LessonsView: View {
                         Button {
                             selectedLessonId = lesson.id
                         } label: {
-                            LessonRowView(lesson: lesson, isAuthor: appModel.isAuthor(of: lesson))
+                            LessonRowView(lesson: lesson, isAuthor: false)
                         }
                         .buttonStyle(.plain)
                     }

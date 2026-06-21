@@ -11,6 +11,20 @@ struct LanguageOfLoveApp: App {
                 .environmentObject(appModel)
                 .environmentObject(session)
                 .preferredColorScheme(.light)
+                .onOpenURL { url in
+                    guard let token = AuthLinkRouter.loginToken(from: url) else { return }
+                    Task {
+                        do {
+                            try await AuthLinkRouter.completeSignIn(
+                                token: token,
+                                session: session,
+                                appModel: appModel
+                            )
+                        } catch {
+                            // Onboarding stays visible; user can request a fresh link.
+                        }
+                    }
+                }
         }
     }
 }

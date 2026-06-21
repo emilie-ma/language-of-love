@@ -21,16 +21,23 @@ struct LucideIconView: View {
     var color: Color = .white
 
     var body: some View {
-        LucideIconShape(kind: kind)
-            .stroke(
-                color,
-                style: StrokeStyle(
-                    lineWidth: strokeWidth * size / 24,
-                    lineCap: .round,
-                    lineJoin: .round
-                )
-            )
-            .frame(width: size, height: size)
+        Group {
+            if kind == .zap {
+                LucideIconShape(kind: kind)
+                    .fill(color)
+            } else {
+                LucideIconShape(kind: kind)
+                    .stroke(
+                        color,
+                        style: StrokeStyle(
+                            lineWidth: strokeWidth * size / 24,
+                            lineCap: .round,
+                            lineJoin: .round
+                        )
+                    )
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 
@@ -50,13 +57,15 @@ struct LucideIconShape: Shape {
 
         switch kind {
         case .userRound:
-            path.addEllipse(in: CGRect(x: p(8, 3).x, y: p(8, 3).y, width: r(8), height: r(8)))
-            path.move(to: p(19, 21))
-            path.addLine(to: p(19, 19))
-            path.addArc(center: p(15, 19), radius: r(4), startAngle: .degrees(0), endAngle: .degrees(-90), clockwise: false)
-            path.addLine(to: p(9, 15))
-            path.addArc(center: p(9, 19), radius: r(4), startAngle: .degrees(-90), endAngle: .degrees(180), clockwise: false)
-            path.addLine(to: p(5, 21))
+            // Circle-user — outer ring, head, shoulders (profile inspiration).
+            path.addEllipse(in: CGRect(x: p(2, 2).x, y: p(2, 2).y, width: r(20), height: r(20)))
+            path.addEllipse(in: CGRect(x: p(9, 7).x, y: p(9, 7).y, width: r(6), height: r(6)))
+            path.move(to: p(7, 20.662))
+            path.addLine(to: p(7, 19))
+            path.addArc(center: p(9, 19), radius: r(2), startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
+            path.addLine(to: p(15, 17))
+            path.addArc(center: p(15, 19), radius: r(2), startAngle: .degrees(270), endAngle: .degrees(0), clockwise: false)
+            path.addLine(to: p(17, 20.662))
 
         case .refreshCw:
             path.move(to: p(3, 12))
@@ -103,26 +112,25 @@ struct LucideIconShape: Shape {
             path.addLine(to: p(4, 12))
 
         case .zap:
-            path.move(to: p(13, 2))
-            path.addLine(to: p(3, 14))
-            path.addLine(to: p(12, 14))
-            path.addLine(to: p(11, 22))
-            path.addLine(to: p(21, 10))
-            path.addLine(to: p(12, 10))
+            // Filled camera-flash bolt (Snapchat-style inspiration).
+            path.move(to: p(13, 1.5))
+            path.addLine(to: p(4, 14))
+            path.addLine(to: p(11.5, 14))
+            path.addLine(to: p(10.5, 22.5))
+            path.addLine(to: p(20, 10))
+            path.addLine(to: p(12.5, 10))
             path.closeSubpath()
 
         case .zapOff:
-            path.move(to: p(10.513, 17.657))
-            path.addLine(to: p(6.396, 21.602))
-            path.move(to: p(16.25, 8.25))
-            path.addLine(to: p(22, 7))
-            path.move(to: p(14.5, 9.5))
-            path.addLine(to: p(22, 1.5))
-            path.move(to: p(13, 2))
-            path.addLine(to: p(3, 14))
-            path.addLine(to: p(12, 14))
-            path.move(to: p(12, 22))
-            path.addLine(to: p(21, 22))
+            path.move(to: p(13, 1.5))
+            path.addLine(to: p(4, 14))
+            path.addLine(to: p(11.5, 14))
+            path.addLine(to: p(10.5, 22.5))
+            path.addLine(to: p(20, 10))
+            path.addLine(to: p(12.5, 10))
+            path.closeSubpath()
+            path.move(to: p(4, 4))
+            path.addLine(to: p(20, 20))
 
         case .slidersHorizontal:
             path.move(to: p(21, 4))

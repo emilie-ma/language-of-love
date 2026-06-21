@@ -70,6 +70,21 @@ struct APIClient {
     struct JoinCoupleResponse: Decodable {
         let session: CoupleSession
         let memberId: String
+        let inviteToken: String?
+    }
+
+    struct VerifySignInResponse: Decodable {
+        let session: CoupleSession
+        let memberId: String
+        let inviteToken: String?
+    }
+
+    struct SendSignInLinkResponse: Decodable {
+        let ok: Bool?
+        let message: String?
+        let configured: Bool?
+        let hint: String?
+        let previewLink: String?
     }
 
     struct CoupleFetchResponse: Decodable {
@@ -86,11 +101,14 @@ struct APIClient {
 
     struct CueBatchResponse: Decodable {
         let cues: [CueSuggestion]
+        let scenarioId: String?
+        let scenarioLabel: String?
     }
 
     struct SendInviteResponse: Decodable {
         let ok: Bool?
         let configured: Bool?
+        let code: String?
     }
 
     func createCouple(
@@ -132,7 +150,12 @@ struct APIClient {
         case notConfigured
     }
 
-    func sendInvite(to: String, starterName: String, code: String) async throws -> SendInviteOutcome {
+    struct SendInviteResult {
+        let outcome: SendInviteOutcome
+        let code: String?
+    }
+
+    func sendInvite(to: String, starterName: String, coupleId: String) async throws -> SendInviteResult {
         guard let url = URL(string: "/api/send-invite", relativeTo: baseURL) else {
             throw APIError.invalidURL
         }
@@ -143,7 +166,7 @@ struct APIClient {
         req.httpBody = try JSONSerialization.data(withJSONObject: [
             "to": to,
             "starterName": starterName,
-            "code": code,
+            "coupleId": coupleId,
         ])
 
         let (data, response) = try await URLSession.shared.data(for: req)
@@ -152,19 +175,72 @@ struct APIClient {
         if http.statusCode == 503,
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            obj["configured"] as? Bool == false {
-            return .notConfigured
+            return SendInviteResult(outcome: .notConfigured, code: nil)
         }
 
         if http.statusCode >= 400 {
             throw APIError.server(serverErrorMessage(data: data, status: http.statusCode))
         }
 
-        return .sent
+        let code = (try? JSONDecoder().decode(SendInviteResponse.self, from: data))?.code
+        return SendInviteResult(outcome: .sent, code: code)
     }
 
-    func fetchLessons(coupleId: String) async throws -> [Lesson] {
-        let res: LessonsResponse = try await request("/api/lessons?coupleId=\(coupleId)")
+    func sendSignInLink(email: String) async throws -> SendSignInLinkResponse {
+        guard let url = URL(string: "/api/auth/send-link", relativeTo: baseURL) else {
+            throw APIError.invalidURL
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = try JSONSerialization.data(withJSONObject: [
+            "email": email.trimmingCharacters(in: .whitespaces),
+        ])
+
+        let (data, response) = try await URLSession.shared.data(for: req)
+        guard let http = response as? HTTPURLResponse else { throw APIError.decoding }
+
+        if http.statusCode >= 400 {
+            throw APIError.server(serverErrorMessage(data: data, status: http.statusCode))
+        }
+
+        return try JSONDecoder().decode(SendSignInLinkResponse.self, from: data)
+    }
+
+    func verifySignInToken(_ token: String) async throws -> VerifySignInResponse {
+        try await request("/api/auth/verify", method: "POST", body: [
+            "token": token,
+        ])
+    }
+
+    func fetchLessons(coupleId: String, memberId: String? = nil) async throws -> [Lesson] {
+        var path = "/api/lessons?coupleId=\(coupleId)"
+        if let memberId, !memberId.isEmpty {
+            let encoded = memberId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? memberId
+            path += "&memberId=\(encoded)"
+        }
+        let res: LessonsResponse = try await request(path)
         return res.lessons
+    }
+
+    func fetchPhraseBreakdown(
+        phrases: [String],
+        spokenLang: String,
+        learnerNative: String,
+        chineseVariant: ChineseVariant?
+    ) async throws -> [[WordBreakdown]] {
+        struct Response: Decodable { let breakdowns: [[WordBreakdown]] }
+        var body: [String: Any] = [
+            "phrases": phrases,
+            "spokenLang": spokenLang,
+            "learnerNative": learnerNative,
+        ]
+        if let chineseVariant {
+            body["chineseVariant"] = chineseVariant.rawValue
+        }
+        let res: Response = try await request("/api/phrase-breakdown", method: "POST", body: body)
+        return res.breakdowns
     }
 
     func fetchLesson(id: String) async throws -> Lesson {
@@ -188,8 +264,10 @@ struct APIClient {
         partnerLearning: String,
         speakerNative: String,
         count: Int = 4,
-        chineseVariant: ChineseVariant? = nil
-    ) async throws -> [CueSuggestion] {
+        chineseVariant: ChineseVariant? = nil,
+        scenarioId: String? = nil,
+        shuffleScenario: Bool = false
+    ) async throws -> CueBatchResponse {
         var body: [String: Any] = [
             "partnerLearning": partnerLearning,
             "speakerNative": speakerNative,
@@ -198,8 +276,13 @@ struct APIClient {
         if let chineseVariant {
             body["chineseVariant"] = chineseVariant.rawValue
         }
-        let res: CueBatchResponse = try await request("/api/cue-batch", method: "POST", body: body)
-        return res.cues
+        if let scenarioId {
+            body["scenarioId"] = scenarioId
+        }
+        if shuffleScenario {
+            body["shuffleScenario"] = true
+        }
+        return try await request("/api/cue-batch", method: "POST", body: body)
     }
 
     func fetchCueSuggestion(

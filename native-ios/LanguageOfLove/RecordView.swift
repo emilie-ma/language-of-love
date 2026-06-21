@@ -17,12 +17,14 @@ final class RecordViewModel: ObservableObject {
     @Published var ringLightIntensity: Double = 0.88
     @Published var showFlashSettings = false
 
+    @Published var scenarioId: String = ""
+    @Published var scenarioLabel: String = ""
+
     let recorder = RecordCameraRecorder()
     private let api = APIClient()
     private let store = SessionStore.shared
     private var recordTimer: Timer?
     private var toneIndex = 0
-    private var hasLoadedCues = false
 
     var phraseSlot: Int { segments.count }
 
@@ -60,11 +62,22 @@ final class RecordViewModel: ObservableObject {
     }
 
     private func localizeCue(_ cue: CueSuggestion, spoken: String, native: String) -> CueSuggestion {
-        CueSuggestion(
+        let variant = effectiveChineseVariant(for: spoken)
+        let convertedRuby = cue.ruby?.map { pair in
+            RubyCharPair(
+                char: ChineseConverter.applyHanziForLang(
+                    pair.char,
+                    lang: spoken,
+                    variant: variant
+                ),
+                py: pair.py
+            )
+        }
+        return CueSuggestion(
             cue: ChineseConverter.applyHanziForLang(
                 cue.cue,
                 lang: spoken,
-                variant: effectiveChineseVariant(for: spoken)
+                variant: variant
             ),
             hint: ChineseConverter.applyHanziForLang(
                 cue.hint,
@@ -72,16 +85,26 @@ final class RecordViewModel: ObservableObject {
                 variant: effectiveChineseVariant(for: native)
             ),
             tone: cue.tone,
-            source: cue.source
+            source: cue.source,
+            role: cue.role,
+            promptContext: cue.promptContext,
+            ruby: convertedRuby
         )
+    }
+
+    func turnLabel(for role: String?) -> String? {
+        switch role {
+        case "teacher": return "Question"
+        case "learner": return "Reply"
+        default: return nil
+        }
     }
 
     func activate(appModel: AppViewModel) async {
         store.syncChineseVariant(forLanguageCode: appModel.spokenLanguageCode())
         await recorder.configureIfNeeded()
-        if !hasLoadedCues || cues.isEmpty {
-            await loadCues(appModel: appModel)
-            hasLoadedCues = true
+        if cues.isEmpty {
+            await shuffleScenario(appModel: appModel)
         }
     }
 
@@ -135,52 +158,49 @@ final class RecordViewModel: ObservableObject {
                 partnerLearning: spoken,
                 speakerNative: native,
                 count: AppConfig.lessonPhraseCount,
-                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
+                scenarioId: scenarioId,
+                shuffleScenario: false
             )
-            cues = batch.map { localizeCue($0, spoken: spoken, native: native) }
-            await topUpCuesIfNeeded(appModel: appModel)
+            cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            if let id = batch.scenarioId { scenarioId = id }
+            if let label = batch.scenarioLabel { scenarioLabel = label }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func shuffleScenario(appModel: AppViewModel) async {
+        guard segments.isEmpty else { return }
+        isLoadingCues = true
+        defer { isLoadingCues = false }
+        do {
+            let spoken = appModel.spokenLanguageCode()
+            let native = appModel.nativeLanguageCode()
+            let variant = effectiveChineseVariant(for: spoken)
+            let batch = try await api.fetchCueBatch(
+                partnerLearning: spoken,
+                speakerNative: native,
+                count: AppConfig.lessonPhraseCount,
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
+                scenarioId: scenarioId,
+                shuffleScenario: true
+            )
+            cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            if let id = batch.scenarioId { scenarioId = id }
+            if let label = batch.scenarioLabel { scenarioLabel = label }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     func topUpCuesIfNeeded(appModel: AppViewModel) async {
-        let spoken = appModel.spokenLanguageCode()
-        let native = appModel.nativeLanguageCode()
-        let variant = effectiveChineseVariant(for: spoken)
-        while cues.count < AppConfig.lessonPhraseCount {
-            do {
-                let suggestion = try await api.fetchCueSuggestion(
-                    partnerLearning: spoken,
-                    speakerNative: native,
-                    tone: RecordHelpers.nextTone(after: cues.last?.tone),
-                    chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
-                )
-                cues.append(localizeCue(suggestion, spoken: spoken, native: native))
-            } catch {
-                break
-            }
-        }
+        guard cues.count < AppConfig.lessonPhraseCount else { return }
+        await loadCues(appModel: appModel)
     }
 
     func rerollCue(appModel: AppViewModel) async {
-        let spoken = appModel.spokenLanguageCode()
-        let native = appModel.nativeLanguageCode()
-        let variant = effectiveChineseVariant(for: spoken)
-        let tone = RecordHelpers.nextTone(after: cues[safe: phraseSlot]?.tone)
-        toneIndex += 1
-        do {
-            let suggestion = try await api.fetchCueSuggestion(
-                partnerLearning: spoken,
-                speakerNative: native,
-                tone: tone,
-                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil
-            )
-            ensureCueSlot(phraseSlot)
-            cues[phraseSlot] = localizeCue(suggestion, spoken: spoken, native: native)
-        } catch {
-            self.error = error.localizedDescription
-        }
+        await shuffleScenario(appModel: appModel)
     }
 
     func startRecording() {
@@ -335,19 +355,31 @@ final class RecordViewModel: ObservableObject {
             let spoken = appModel.spokenLanguageCode()
             store.syncChineseVariant(forLanguageCode: spoken)
             let partner = store.partner
+            let conversationTurns: [[String: Any]] = cues.prefix(AppConfig.lessonPhraseCount).map { cue in
+                [
+                    "role": cue.role ?? "teacher",
+                    "cue": cue.cue,
+                    "hint": cue.hint,
+                    "promptContext": cue.promptContext as Any,
+                ]
+            }
+
             _ = try await api.createLesson([
                 "coupleId": state.session.coupleId,
-                "topic": "freeform",
+                "topic": scenarioId,
                 "script": allCues,
                 "cues": allCues,
                 "segments": payloadSegments,
                 "durationMs": totalMs,
                 "phraseLang": spoken,
-                "glossLang": partner?.learning ?? member.speaks,
+                "glossLang": partner?.speaks ?? member.speaks,
                 "createdBy": member.name,
                 "authorMemberId": member.id,
                 "createdByRole": member.role.rawValue,
                 "chineseVariant": effectiveChineseVariant(for: spoken).rawValue,
+                "scenarioId": scenarioId,
+                "scenarioLabel": scenarioLabel,
+                "conversationTurns": conversationTurns,
             ])
 
             for seg in segments {
@@ -366,7 +398,7 @@ final class RecordViewModel: ObservableObject {
 
     private func ensureCueSlot(_ index: Int) {
         while cues.count <= index {
-            cues.append(CueSuggestion(cue: "…", hint: "", tone: nil, source: nil))
+            cues.append(CueSuggestion(cue: "…", hint: "", tone: nil, source: nil, role: nil, promptContext: nil, ruby: nil))
         }
     }
 }
@@ -385,6 +417,8 @@ struct RecordView: View {
     @StateObject private var model = RecordViewModel()
     @StateObject private var recordButton = RecordButtonController()
     @State private var sentToast = false
+    @State private var reviewPlayIndex = 0
+    @State private var reviewPlayer: AVPlayer?
 
     private var cameraBlocked: Bool {
         !model.recorder.isReady && model.recorder.errorMessage != nil
@@ -405,6 +439,15 @@ struct RecordView: View {
             lang: appModel.spokenLanguageCode(),
             variant: chineseVariant
         )
+    }
+
+    private func shouldShowRuby(for text: String) -> Bool {
+        ChineseConverter.isChineseLang(appModel.spokenLanguageCode()) ||
+        PinyinHelper.containsCjk(text)
+    }
+
+    private func rubyPairs(from cue: CueSuggestion) -> [(char: String, py: String)]? {
+        cue.ruby?.map { ($0.char, $0.py) }
     }
 
     var body: some View {
@@ -463,9 +506,21 @@ struct RecordView: View {
                     .zIndex(60)
             }
         }
+        .textCase(.lowercase)
         .onAppear {
             if isActive {
                 Task { await model.activate(appModel: appModel) }
+            }
+        }
+        .onChange(of: model.showReview) { _, open in
+            if open, let first = model.segments.first {
+                reviewPlayIndex = 0
+                let player = AVPlayer(url: first.fileURL)
+                reviewPlayer = player
+                player.play()
+            } else if !open {
+                reviewPlayer?.pause()
+                reviewPlayer = nil
             }
         }
         .onChange(of: isActive) { _, active in
@@ -643,24 +698,51 @@ struct RecordView: View {
                 ProgressView().tint(.white)
             } else if let cue = model.currentCue {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(hanziForDisplay(cue.cue))
-                            .font(usesLargeCueText ? .system(size: 30, weight: .regular) : .body)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.leading)
-                            .lineSpacing(usesLargeCueText ? 6 : 2)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack {
+                        if !model.scenarioLabel.isEmpty {
+                            Text(model.scenarioLabel)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.85))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(.white.opacity(0.14), in: Capsule())
+                        }
+                        Spacer()
+                        Text("Phrase \(model.phraseNumber) of \(AppConfig.lessonPhraseCount)")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.7))
+                    }
 
-                        if cue.source != "custom" {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Group {
+                            if shouldShowRuby(for: cue.cue) {
+                                RubyHanziView(
+                                    text: cue.cue,
+                                    variant: chineseVariant,
+                                    onDark: true,
+                                    font: usesLargeCueText ? .system(size: 30, weight: .regular) : .body,
+                                    apiPairs: rubyPairs(from: cue)
+                                )
+                            } else {
+                                Text(hanziForDisplay(cue.cue))
+                                    .font(usesLargeCueText ? .system(size: 30, weight: .regular) : .body)
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.leading)
+                                    .lineSpacing(usesLargeCueText ? 6 : 2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        if model.segments.isEmpty {
                             Button {
-                                Task { await model.rerollCue(appModel: appModel) }
+                                Task { await model.shuffleScenario(appModel: appModel) }
                             } label: {
                                 LucideIconView(kind: .dices, size: 22, color: .white.opacity(0.75))
                                     .frame(width: 44, height: 44)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("New phrase")
+                            .accessibilityLabel("New situation")
                         }
                     }
 
@@ -672,13 +754,17 @@ struct RecordView: View {
                             .lineSpacing(3)
                     }
                 }
+            } else if model.cues.isEmpty {
+                Text("loading phrases…")
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.75))
             } else {
                 VStack(spacing: 12) {
                     Text("Couldn't load phrases")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.9))
                     Button("Try again") {
-                        Task { await model.loadCues(appModel: appModel) }
+                        Task { await model.shuffleScenario(appModel: appModel) }
                     }
                     .buttonStyle(.bordered)
                     .tint(.white)
@@ -696,14 +782,12 @@ struct RecordView: View {
                 Button {
                     model.redoLastSegment()
                 } label: {
-                    LucideIconView(kind: .rotateCcw, size: 20, color: .white.opacity(0.85))
-                        .frame(width: 44, height: 44)
-                        .background(.white.opacity(0.12))
-                        .clipShape(Circle())
-                        .contentShape(Circle())
+                    Text("undo last")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.85))
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("Redo last phrase")
+                .accessibilityLabel("Undo last phrase")
             }
 
             Spacer()
@@ -771,28 +855,60 @@ struct RecordView: View {
             Color.black.opacity(0.92).ignoresSafeArea()
             ScrollView {
                 VStack(spacing: 20) {
-                    Text("Review your lesson")
+                    Text("review your lesson")
                         .font(.title2.bold())
                         .foregroundStyle(.white)
                     Text("\(model.segments.count) phrases · ready to send")
                         .foregroundStyle(.white.opacity(0.7))
 
+                    if let reviewPlayer {
+                        VideoPlayer(player: reviewPlayer)
+                            .frame(height: 200)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+
                     ForEach(Array(model.segments.enumerated()), id: \.element.id) { index, seg in
-                        HStack(alignment: .top, spacing: 12) {
-                            Text("\(index + 1)")
-                                .font(.caption.bold())
-                                .foregroundStyle(LOLTheme.accent)
-                                .frame(width: 22, height: 22)
-                                .background(.white.opacity(0.15))
-                                .clipShape(Circle())
-                            Text(hanziForDisplay(seg.cue))
-                                .font(.subheadline)
-                                .foregroundStyle(.white)
+                        Button {
+                            reviewPlayIndex = index
+                            reviewPlayer?.pause()
+                            let player = AVPlayer(url: seg.fileURL)
+                            reviewPlayer = player
+                            player.play()
+                        } label: {
+                            HStack(alignment: .top, spacing: 12) {
+                                Text("\(index + 1)")
+                                    .font(.caption.bold())
+                                    .foregroundStyle(reviewPlayIndex == index ? .black : LOLTheme.accent)
+                                    .frame(width: 22, height: 22)
+                                    .background(reviewPlayIndex == index ? .white : .white.opacity(0.15))
+                                    .clipShape(Circle())
+                                Group {
+                                    if shouldShowRuby(for: seg.cue) {
+                                        RubyHanziView(
+                                            text: seg.cue,
+                                            variant: chineseVariant,
+                                            onDark: true,
+                                            font: .subheadline,
+                                            apiPairs: index < model.cues.count
+                                                ? rubyPairs(from: model.cues[index])
+                                                : nil
+                                        )
+                                    } else {
+                                        Text(hanziForDisplay(seg.cue))
+                                            .font(.subheadline)
+                                            .foregroundStyle(.white)
+                                    }
+                                }
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(reviewPlayIndex == index ? "playing" : "play")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.55))
+                            }
+                            .padding(12)
+                            .background(reviewPlayIndex == index ? .white.opacity(0.14) : .white.opacity(0.08))
+                            .clipShape(RoundedRectangle(cornerRadius: 10))
                         }
-                        .padding(12)
-                        .background(.white.opacity(0.08))
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .buttonStyle(.plain)
                     }
 
                     Button {
@@ -819,8 +935,10 @@ struct RecordView: View {
                     .tint(LOLTheme.accent)
                     .disabled(model.isSending || model.segments.count < AppConfig.lessonPhraseCount)
 
-                    Button("Redo last phrase") {
+                    Button("undo last") {
                         model.redoLastSegment()
+                        reviewPlayer?.pause()
+                        reviewPlayer = nil
                     }
                     .foregroundStyle(.white.opacity(0.85))
 

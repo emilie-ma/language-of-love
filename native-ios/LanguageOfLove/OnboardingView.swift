@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct OnboardingView: View {
-    enum Mode { case form, invite }
+    enum Mode { case form, invite, signIn }
     enum FormKind: String, CaseIterable {
         case start = "Start"
         case join = "Join partner"
@@ -29,6 +29,7 @@ struct OnboardingView: View {
     @State private var copiedCode = false
     @State private var emailStatus: EmailStatus = .idle
     @State private var emailError: String?
+    @State private var signInMessage: String?
 
     private enum EmailStatus {
         case idle, sending, sent, manual, error
@@ -45,6 +46,8 @@ struct OnboardingView: View {
 
             if mode == .invite {
                 inviteSuccess
+            } else if mode == .signIn {
+                signInScreen
             } else {
                 mainFormLayout
             }
@@ -68,7 +71,21 @@ struct OnboardingView: View {
                     segmentedControl
                         .padding(.horizontal, horizontalPadding)
                         .padding(.top, 32)
-                        .padding(.bottom, 28)
+                        .padding(.bottom, 12)
+
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            mode = .signIn
+                            error = nil
+                            signInMessage = nil
+                        }
+                    } label: {
+                        Text("Welcome back — sign in with email")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(LOLTheme.textSecondary)
+                            .underline()
+                    }
+                    .padding(.bottom, 16)
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: 28) {
@@ -272,6 +289,87 @@ struct OnboardingView: View {
         }
     }
 
+    private var signInScreen: some View {
+        VStack(spacing: 0) {
+            topBranding
+                .padding(.top, 48)
+                .padding(.bottom, 32)
+
+            VStack(alignment: .leading, spacing: 24) {
+                Button {
+                    mode = .form
+                    signInMessage = nil
+                    error = nil
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "chevron.left")
+                        Text("Back")
+                    }
+                    .font(.system(size: 15))
+                    .foregroundStyle(LOLTheme.textSecondary)
+                }
+                .buttonStyle(.plain)
+
+                Text("Welcome back")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(LOLTheme.textPrimary)
+
+                Text("Same email as onboarding — no password. Log out anytime, then sign back in here. For fresh test couples, use Gmail +tags (you+starter@gmail.com).")
+                    .font(.system(size: 15))
+                    .foregroundStyle(LOLTheme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                UnderlineField(
+                    title: "Email",
+                    placeholder: "you@example.com",
+                    text: $email,
+                    focus: $focusedField,
+                    equals: .email
+                )
+                .textContentType(.emailAddress)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+                if let signInMessage {
+                    Text(signInMessage)
+                        .font(.system(size: 15))
+                        .foregroundStyle(signInMessage.contains("error") || signInMessage.contains("Could not") ? .red : LOLTheme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                if let error {
+                    Text(error)
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                }
+
+                Button {
+                    Task { await submitSignIn() }
+                } label: {
+                    Group {
+                        if loading {
+                            ProgressView().tint(.white)
+                        } else {
+                            Text("Email me a link")
+                                .font(.system(size: 17, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 18)
+                    .background(isValidEmail(email) ? LOLTheme.accent : LOLTheme.accent.opacity(0.4))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(!isValidEmail(email) || loading)
+            }
+            .padding(.horizontal, horizontalPadding)
+
+            Spacer()
+        }
+    }
+
     private var inviteSuccess: some View {
         VStack(spacing: 0) {
             topBranding
@@ -430,7 +528,24 @@ struct OnboardingView: View {
             createdCode = res.session.inviteCode
             mode = .invite
 
-            switch try await api.sendInvite(to: partner, starterName: name, code: res.session.inviteCode) {
+            let inviteResult = try await api.sendInvite(
+                to: partner,
+                starterName: name,
+                coupleId: res.session.coupleId
+            )
+            if let newCode = inviteResult.code {
+                createdCode = newCode
+                let updatedSession = CoupleSession(
+                    coupleId: res.session.coupleId,
+                    inviteCode: newCode,
+                    members: res.session.members,
+                    starterEmail: res.session.starterEmail,
+                    partnerEmail: res.session.partnerEmail,
+                    createdAt: res.session.createdAt
+                )
+                session.updateSession(updatedSession)
+            }
+            switch inviteResult.outcome {
             case .sent:
                 emailStatus = .sent
             case .notConfigured:
@@ -447,6 +562,27 @@ struct OnboardingView: View {
         }
     }
 
+    private func submitSignIn() async {
+        guard isValidEmail(email) else {
+            error = "Enter a valid email address."
+            return
+        }
+        loading = true
+        error = nil
+        signInMessage = nil
+        defer { loading = false }
+        do {
+            let res = try await api.sendSignInLink(email: email.trimmingCharacters(in: .whitespaces))
+            var msg = res.message ?? "If we found an account for that email, a sign-in link is on its way."
+            if let preview = res.previewLink, !preview.isEmpty {
+                msg += "\n\nDev link:\n\(preview)"
+            }
+            signInMessage = msg
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     private func submitJoin() async {
         loading = true
         defer { loading = false }
@@ -456,7 +592,10 @@ struct OnboardingView: View {
                 name: name.trimmingCharacters(in: .whitespaces),
                 inviteToken: nil
             )
-            session.save(UserCoupleState(memberId: res.memberId, session: res.session))
+            session.save(
+                UserCoupleState(memberId: res.memberId, session: res.session),
+                inviteToken: res.inviteToken
+            )
             if let member = session.currentMember {
                 session.syncChineseVariant(forLanguageCode: member.speaks)
                 session.syncChineseVariant(forLanguageCode: member.learning)

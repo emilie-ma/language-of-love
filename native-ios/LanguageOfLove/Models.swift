@@ -4,6 +4,10 @@ enum CoupleRole: String, Codable {
     case starter, partner
 }
 
+enum ConversationRole: String, Codable {
+    case teacher, learner
+}
+
 struct CoupleMember: Codable, Identifiable, Equatable {
     let id: String
     let name: String
@@ -40,6 +44,8 @@ struct WordBreakdown: Codable, Equatable {
     let gloss: String
     let hanzi: String
     let pinyin: String
+    var startChar: Int?
+    var endChar: Int?
 }
 
 struct PhraseEntry: Codable, Equatable, Identifiable {
@@ -51,6 +57,8 @@ struct PhraseEntry: Codable, Equatable, Identifiable {
     var translation: String?
     var breakdown: [WordBreakdown]?
     var chineseVariant: ChineseVariant?
+    var turnRole: ConversationRole?
+    var promptContext: String?
 }
 
 enum PhraseSource: String, Codable {
@@ -93,8 +101,16 @@ struct Lesson: Codable, Identifiable, Equatable {
     let createdAt: String
     var kind: LessonKind?
     var chineseVariant: ChineseVariant?
+    var scenarioId: String?
+    var scenarioLabel: String?
+    var conversationRoles: [ConversationRole]?
     var practicedAt: String?
     var practiceProgress: Int?
+}
+
+struct RubyCharPair: Codable, Equatable {
+    let char: String
+    let py: String
 }
 
 struct CueSuggestion: Codable, Equatable {
@@ -102,6 +118,9 @@ struct CueSuggestion: Codable, Equatable {
     let hint: String
     let tone: String?
     var source: String?
+    let role: String?
+    let promptContext: String?
+    let ruby: [RubyCharPair]?
 }
 
 struct LanguageOption: Identifiable, Hashable {

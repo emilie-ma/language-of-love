@@ -43,20 +43,33 @@ final class AppViewModel: ObservableObject {
     }
 
     func refreshLessons() async {
-        guard let coupleId = store.coupleState?.session.coupleId else { return }
+        guard let state = store.coupleState else { return }
+        let coupleId = state.session.coupleId
         isLoadingLessons = true
         defer { isLoadingLessons = false }
 
-        let cached = store.cachedLessons(coupleId: coupleId)
+        let cached = inboxLessons(from: store.cachedLessons(coupleId: coupleId))
         if !cached.isEmpty { lessons = cached }
 
         do {
-            let fetched = try await api.fetchLessons(coupleId: coupleId)
-            lessons = store.mergeLessons(fetched, coupleId: coupleId)
+            let fetched = try await api.fetchLessons(
+                coupleId: coupleId,
+                memberId: state.memberId
+            )
+            let merged = store.mergeLessons(fetched, coupleId: coupleId)
+            lessons = inboxLessons(from: merged)
         } catch {
             if lessons.isEmpty {
                 errorMessage = error.localizedDescription
             }
+        }
+    }
+
+    private func inboxLessons(from all: [Lesson]) -> [Lesson] {
+        guard let state = store.coupleState else { return all }
+        return all.filter { lesson in
+            if lesson.kind == .starter || lesson.topic == "starter" { return false }
+            return !isAuthor(of: lesson)
         }
     }
 
