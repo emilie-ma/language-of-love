@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
+import { getCouple, rotateInviteCode } from "@/lib/server-store";
 
-const resend = new Resend(process.env.RESEND_API_KEY);
+function getResend(): Resend | null {
+  const key = process.env.RESEND_API_KEY?.trim();
+  if (!key) return null;
+  return new Resend(key);
+}
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -12,6 +17,7 @@ export async function POST(request: Request) {
     to?: string;
     starterName?: string;
     code?: string;
+    coupleId?: string;
   };
 
   try {
@@ -22,16 +28,41 @@ export async function POST(request: Request) {
 
   const to = body.to?.trim() ?? "";
   const starterName = body.starterName?.trim() || "Your partner";
-  const code = body.code?.trim().toUpperCase() ?? "";
+  const coupleId = body.coupleId?.trim() ?? "";
+  let code = body.code?.trim().toUpperCase() ?? "";
 
   if (!to || !isValidEmail(to)) {
     return NextResponse.json({ error: "Valid partner email is required" }, { status: 400 });
   }
+
+  if (coupleId) {
+    const session = await getCouple(coupleId);
+    if (!session) {
+      return NextResponse.json({ error: "Couple not found" }, { status: 404 });
+    }
+    if (session.members.length >= 2) {
+      return NextResponse.json(
+        { error: "Your partner already joined." },
+        { status: 409 },
+      );
+    }
+    const rotated = await rotateInviteCode(session);
+    code = rotated.inviteCode;
+  }
+
   if (code.length !== 6) {
     return NextResponse.json({ error: "Invite code must be 6 characters" }, { status: 400 });
   }
 
   if (!process.env.RESEND_API_KEY?.trim()) {
+    return NextResponse.json(
+      { error: "Email not configured", configured: false },
+      { status: 503 },
+    );
+  }
+
+  const resend = getResend();
+  if (!resend) {
     return NextResponse.json(
       { error: "Email not configured", configured: false },
       { status: 503 },
@@ -50,7 +81,7 @@ export async function POST(request: Request) {
     "",
     code,
     "",
-    "download language of love, tap join partner, and enter this code. your welcome lesson will be waiting!",
+    "download language of love, tap join partner, and enter this code.",
   ].join("\n");
 
   const html = `
@@ -60,7 +91,7 @@ export async function POST(request: Request) {
         <p style="margin: 0 0 8px; font-size: 12px; letter-spacing: 0.04em; font-weight: 400; text-transform: lowercase; color: #8B8378;">your invite code</p>
         <p style="margin: 0; font-family: Helvetica, Arial, sans-serif; font-size: 32px; font-weight: 400; letter-spacing: 0.35em; color: #15110D;">${code}</p>
       </div>
-      <p style="font-size: 15px; font-weight: 400; text-transform: lowercase;">download language of love, tap join partner, and enter this code. your welcome lesson will be waiting!</p>
+      <p style="font-size: 15px; font-weight: 400; text-transform: lowercase;">download language of love, tap join partner, and enter this code.</p>
     </div>
   `.trim();
 
@@ -77,5 +108,5 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 
-  return NextResponse.json({ ok: true, configured: true, id: data?.id });
+  return NextResponse.json({ ok: true, configured: true, id: data?.id, code });
 }

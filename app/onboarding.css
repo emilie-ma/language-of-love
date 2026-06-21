@@ -141,6 +141,21 @@ h1.onboarding-step-heading {
   cursor: default;
 }
 
+.onboarding-text-link {
+  appearance: none;
+  border: none;
+  background: none;
+  color: var(--text-muted, #6e6e73);
+  font-family: inherit;
+  font-size: 14px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  padding: 8px 0;
+  margin: 4px 0 12px;
+  align-self: center;
+}
+
 .back-link {
   background: none;
   border: none;

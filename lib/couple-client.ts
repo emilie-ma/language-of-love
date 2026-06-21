@@ -1,6 +1,10 @@
 "use client";
 
-import { chineseVariantFromLang, normalizeLangCode } from "./languages";
+import { isChineseLang } from "./chinese";
+import {
+  chineseVariantFromLang,
+  normalizeLangCode,
+} from "./languages";
 import { setChineseVariant } from "./chinese";
 import type { CoupleSession, Lesson, UserCoupleState } from "./types";
 
@@ -31,6 +35,7 @@ export function saveCoupleLocal(
 ): void {
   localStorage.setItem(SESSION_KEY, JSON.stringify(state.session));
   localStorage.setItem(MEMBER_KEY, state.memberId);
+  localStorage.removeItem(RECORD_SPOKEN_LANG_OVERRIDE_KEY);
   if (inviteToken?.trim()) {
     localStorage.setItem(INVITE_TOKEN_KEY, inviteToken.trim());
   }
@@ -49,6 +54,12 @@ export function clearCoupleLocal(): void {
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(MEMBER_KEY);
   localStorage.removeItem(INVITE_TOKEN_KEY);
+}
+
+/** Clear session and return to onboarding — for testing / sign-out. */
+export function logoutCouple(): void {
+  clearCoupleLocal();
+  localStorage.removeItem(RECORD_SPOKEN_LANG_OVERRIDE_KEY);
 }
 
 export function getMember(state: UserCoupleState) {
@@ -85,9 +96,25 @@ export function getDefaultSpokenLang(state: UserCoupleState): string {
   return "en";
 }
 
-/** Resolved spoken language for /record: override if set, else partner.learning. */
+/** Resolved spoken language for /record: partner.learning, with optional zh variant override. */
 export function getRecordSpokenLang(state: UserCoupleState): string {
-  return getRecordSpokenLangOverride() ?? getDefaultSpokenLang(state);
+  const expected = getDefaultSpokenLang(state);
+  const override = getRecordSpokenLangOverride();
+  if (!override) return expected;
+
+  const normalizedOverride = normalizeLangCode(override);
+  const normalizedExpected = normalizeLangCode(expected);
+  if (normalizedOverride === normalizedExpected) return normalizedOverride;
+
+  // Allow switching simplified ↔ traditional when teaching Mandarin.
+  if (
+    isChineseLang(normalizedExpected) &&
+    isChineseLang(normalizedOverride)
+  ) {
+    return normalizedOverride;
+  }
+
+  return expected;
 }
 
 export function cacheLessons(coupleId: string, lessons: Lesson[]): void {

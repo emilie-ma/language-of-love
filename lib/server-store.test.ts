@@ -3,7 +3,9 @@ import {
   generateInviteCode,
   getCoupleByInvite,
   normalizeInviteCode,
+  removeInviteCodeFromIndex,
   resetMemoryStoreForTests,
+  rotateInviteCode,
   saveCouple,
 } from "./server-store";
 import type { CoupleSession } from "./types";
@@ -73,5 +75,46 @@ describe("invite index persistence", () => {
     expect(code).not.toBe("AAAAAA");
 
     vi.restoreAllMocks();
+  });
+
+  it("rotateInviteCode replaces code and retires the old one", async () => {
+    const session: CoupleSession = {
+      coupleId: "c_rotate1",
+      inviteCode: "AAAAAA",
+      members: [
+        {
+          id: "m1",
+          name: "Starter",
+          speaks: "en",
+          learning: "zh-CN",
+          role: "starter",
+        },
+      ],
+      createdAt: new Date().toISOString(),
+    };
+    await saveCouple(session);
+
+    const rotated = await rotateInviteCode(session);
+    expect(rotated.inviteCode).not.toBe("AAAAAA");
+    expect(rotated.inviteCode).toHaveLength(6);
+
+    expect(await getCoupleByInvite("AAAAAA")).toBeUndefined();
+    expect((await getCoupleByInvite(rotated.inviteCode))?.coupleId).toBe(
+      session.coupleId,
+    );
+  });
+
+  it("removeInviteCodeFromIndex clears lookup", async () => {
+    const session: CoupleSession = {
+      coupleId: "c_remove1",
+      inviteCode: "BBBBBB",
+      members: [],
+      createdAt: new Date().toISOString(),
+    };
+    await saveCouple(session);
+    expect(await getCoupleByInvite("BBBBBB")).toBeDefined();
+
+    await removeInviteCodeFromIndex("BBBBBB");
+    expect(await getCoupleByInvite("BBBBBB")).toBeUndefined();
   });
 });

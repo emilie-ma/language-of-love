@@ -20,18 +20,19 @@ import {
   useState,
 } from "react";
 import CoupleGuard from "../components/CoupleGuard";
+import ChineseText from "../components/ChineseText";
 import {
   AppIcon,
   Check,
   ChevronLeft,
   Copy,
   Dices,
-  LanguageBadge,
   Play,
   RefreshCw,
-  RotateCcw,
+  UserRound,
   X,
 } from "../components/AppIcons";
+import ProfileSheet from "../components/ProfileSheet";
 import {
   type RecordedPayload,
   type RecordingSegment,
@@ -45,7 +46,6 @@ import {
   getDefaultSpokenLang,
   getRecordSpokenLang,
   mergeLessons,
-  setRecordSpokenLangOverride,
 } from "@/lib/couple-client";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
@@ -56,17 +56,15 @@ import {
   setChineseVariant,
 } from "@/lib/chinese";
 import {
-  SUPPORTED_LANGUAGES,
   chineseVariantFromLang,
-  isRecordLangSelected,
   langName,
 } from "@/lib/languages";
+import { isCjkChar } from "@/lib/pinyin-ruby";
 import {
-  INSPO_SEEDS,
   LESSON_PHRASE_COUNT,
-  type CueTone,
-  nextTone,
+  type CueSuggestion,
 } from "@/lib/prompts";
+import { SCENARIOS } from "@/lib/scenarios";
 import {
   currentPhraseNumber,
   phraseQueueIndex,
@@ -78,11 +76,6 @@ function clampTwoLines(text: string, perLine = 42): string {
   const max = perLine * 2;
   if (text.length <= max) return text;
   return text.slice(0, max - 1).replace(/\s+\S*$/, "") + "…";
-}
-
-interface CueSuggestion {
-  cue: string;
-  hint: string;
 }
 
 function RecordContent() {
@@ -97,14 +90,16 @@ function RecordContent() {
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
 
-  // Language the recorder speaks on camera — defaults to partner's learning language.
+  // Language the recorder speaks on camera — partner's learning language.
+  const coupleKey = state
+    ? `${state.session.coupleId}:${state.memberId}`
+    : null;
   const [spokenLang, setSpokenLang] = useState<string | null>(null);
 
   useEffect(() => {
     if (!state) return;
-    if (spokenLang !== null) return;
     setSpokenLang(getRecordSpokenLang(state));
-  }, [state, spokenLang]);
+  }, [state, coupleKey]);
 
   const effectiveSpoken =
     spokenLang ?? (state ? getDefaultSpokenLang(state) : "en");
@@ -147,12 +142,13 @@ function RecordContent() {
   const [cuesError, setCuesError] = useState<string | null>(null);
   const [phraseQueue, setPhraseQueue] = useState<CueSuggestion[]>([]);
   const [queueLoading, setQueueLoading] = useState(false);
-  const [rerollTone, setRerollTone] = useState<CueTone>("conversational");
+  const [scenarioId, setScenarioId] = useState<string>("");
+  const [scenarioLabel, setScenarioLabel] = useState<string>("");
   const [inviteCopied, setInviteCopied] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
 
-  const [langSheetOpen, setLangSheetOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
 
   const chineseVariant =
     chineseVariantFromLang(effectiveSpoken) ?? getChineseVariant();
@@ -192,97 +188,76 @@ function RecordContent() {
   );
   const phraseIndex = phraseQueueIndex(segments.length);
 
-  const prefetchPhraseQueue = useCallback(async () => {
-    if (!me) return;
-    setQueueLoading(true);
-    try {
-      const res = await fetch("/api/cue-batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          partnerLearning: effectiveSpoken,
-          speakerNative: hintLanguage,
-          count: LESSON_PHRASE_COUNT,
-          ...(isChineseLang(effectiveSpoken)
-            ? { chineseVariant }
-            : {}),
-        }),
-      });
-      const data = (await res.json()) as { cues?: CueSuggestion[] };
-      const list = Array.isArray(data.cues) ? data.cues : [];
-      if (list.length > 0) {
-        setPhraseQueue(list.slice(0, LESSON_PHRASE_COUNT));
-        setCueFadeKey((k) => k + 1);
-      }
-    } catch {
-      setCuesError("Couldn't load phrases — tap refresh to retry.");
-    } finally {
-      setQueueLoading(false);
-    }
-  }, [me, effectiveSpoken, hintLanguage, chineseVariant]);
-
-  const fetchSingleCue = useCallback(
-    async (index: number, tone: CueTone) => {
+  const loadConversation = useCallback(
+    async (opts?: { scenarioId?: string; shuffleScenario?: boolean }) => {
       if (!me) return;
       setQueueLoading(true);
+      setCuesError(null);
       try {
-        const res = await fetch("/api/cue-suggestion", {
+        const res = await fetch("/api/cue-batch", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             partnerLearning: effectiveSpoken,
             speakerNative: hintLanguage,
-            tone,
-            ...(isChineseLang(effectiveSpoken)
-              ? { chineseVariant }
-              : {}),
+            count: LESSON_PHRASE_COUNT,
+            scenarioId: opts?.scenarioId ?? scenarioId,
+            shuffleScenario: opts?.shuffleScenario ?? false,
+            ...(isChineseLang(effectiveSpoken) ? { chineseVariant } : {}),
           }),
         });
-        const data = (await res.json()) as Partial<CueSuggestion> & {
-          tone?: CueTone;
+        const data = (await res.json()) as {
+          cues?: CueSuggestion[];
+          scenarioId?: string;
+          scenarioLabel?: string;
         };
-        if (data?.cue) {
-          setPhraseQueue((prev) => {
-            const next = [...prev];
-            while (next.length <= index) next.push({ cue: "", hint: "" });
-            next[index] = { cue: data.cue!, hint: data.hint ?? "" };
-            return next.slice(0, LESSON_PHRASE_COUNT);
-          });
-          if (data.tone) setRerollTone(data.tone);
+        const list = Array.isArray(data.cues) ? data.cues : [];
+        if (list.length > 0) {
+          setPhraseQueue(list.slice(0, LESSON_PHRASE_COUNT));
+          if (data.scenarioId) setScenarioId(data.scenarioId);
+          if (data.scenarioLabel) setScenarioLabel(data.scenarioLabel);
           setCueFadeKey((k) => k + 1);
         }
       } catch {
-        // keep prior queue
+        setCuesError("Couldn't load conversation — try again.");
       } finally {
         setQueueLoading(false);
       }
     },
-    [me, effectiveSpoken, hintLanguage, chineseVariant],
+    [me, effectiveSpoken, hintLanguage, chineseVariant, scenarioId],
   );
 
-  const rerollCurrentPhrase = useCallback(async () => {
-    const tone = nextTone(rerollTone);
-    setRerollTone(tone);
-    await fetchSingleCue(phraseIndex, tone);
-  }, [fetchSingleCue, phraseIndex, rerollTone]);
+  const shuffleScenario = useCallback(async () => {
+    if (segments.length > 0) return;
+    setSeedCue(null);
+    setTopic("freeform");
+    setCues([]);
+    await loadConversation({ shuffleScenario: true });
+    setInspoOpen(false);
+  }, [loadConversation, segments.length]);
+
+  const pickScenario = useCallback(
+    async (id: string) => {
+      if (segments.length > 0) return;
+      setSeedCue(null);
+      setTopic("freeform");
+      setCues([]);
+      await loadConversation({ scenarioId: id });
+      setInspoOpen(false);
+    },
+    [loadConversation, segments.length],
+  );
 
   useEffect(() => {
     if (!me) return;
     setPhraseQueue([]);
     setSeedCue(null);
-    setRerollTone("conversational");
-    prefetchPhraseQueue();
+    setScenarioId("");
+    setScenarioLabel("");
+    setCuesError(null);
+    void loadConversation({ shuffleScenario: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [me, effectiveSpoken, hintLanguage, chineseVariant]);
-
-  useEffect(() => {
-    if (!me || seedCue) return;
-    if (phraseIndex >= LESSON_PHRASE_COUNT) return;
-    if (!phraseQueue[phraseIndex]?.cue && !queueLoading) {
-      fetchSingleCue(phraseIndex, rerollTone);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phraseIndex, phraseQueue, me, seedCue]);
 
   useEffect(() => {
     if (pendingSegment) return;
@@ -371,28 +346,9 @@ function RecordContent() {
     };
   }, [cues, me, effectiveSpoken, hintLanguage]);
 
-  const handleSurpriseMe = async () => {
-    setSeedCue(null);
-    setTopic("freeform");
-    setCues([]);
-    const tone = nextTone(rerollTone);
-    setRerollTone(tone);
-    await fetchSingleCue(phraseIndex, tone);
-    setInspoOpen(false);
-  };
-
   const handleConfirmKeep = () => {
     confirmPendingSegment();
     setSeedCue(null);
-  };
-
-  const pickSeed = (seed: string) => {
-    setSeedCue(seed);
-    setTopic("freeform");
-    setCues([]);
-    setCueIndex(0);
-    setCueFadeKey((k) => k + 1);
-    setInspoOpen(false);
   };
 
   const applyCustomCues = () => {
@@ -412,12 +368,17 @@ function RecordContent() {
   };
 
   const recording = status === "recording";
+  const showDice =
+    !recording && !reviewOpen && segments.length === 0 && !pendingSegment;
+  const hasScenario = phraseQueue.length > 0;
 
   const recordBtn = useRecordButton({
     isRecording: recording,
     canStart:
       status === "ready" &&
       Boolean(me) &&
+      hasScenario &&
+      Boolean(phraseQueue[phraseIndex]?.cue) &&
       !pendingSegment &&
       segments.length < targetSegments &&
       totalSeconds < maxTotalSeconds,
@@ -490,6 +451,14 @@ function RecordContent() {
           phraseLang: effectiveSpoken,
           glossLang: partner?.speaks ?? hintLanguage,
           cueSuggestion: phraseQueue[0]?.cue,
+          scenarioId,
+          scenarioLabel,
+          conversationTurns: phraseQueue.map((p) => ({
+            role: p.role ?? "teacher",
+            cue: p.cue,
+            hint: p.hint ?? "",
+            promptContext: p.promptContext,
+          })),
           createdBy: me.name,
           authorMemberId: me.id,
           createdByRole: me.role,
@@ -537,9 +506,6 @@ function RecordContent() {
   const ringOffset = ringCircumference * (1 - segmentProgress);
 
   const rawTopicCue = cues[phraseIndex] ?? cues[0];
-  const topicCue = rawTopicCue
-    ? clampTwoLines(hanziForDisplay(rawTopicCue))
-    : "";
   const rawTopicHint = cueTranslations[phraseIndex] ?? cueTranslations[0];
   const topicHint = rawTopicHint ? clampTwoLines(rawTopicHint) : "";
 
@@ -552,23 +518,25 @@ function RecordContent() {
       ? "topic"
       : "ai";
   const queueCue = phraseQueue[phraseIndex];
-  const displayCue =
-    cueSource === "seed"
-      ? clampTwoLines(hanziForDisplay(seedCue ?? ""))
-      : cueSource === "topic"
-        ? topicCue
-        : queueCue?.cue
-          ? clampTwoLines(hanziForDisplay(queueCue.cue))
-          : "";
+  const rawDisplayCue = seedCue
+    ? seedCue
+    : phraseQueue.length > 0
+      ? (phraseQueue[phraseIndex]?.cue ?? "")
+      : cues.length > 0
+        ? (cues[phraseIndex] ?? cues[0] ?? "")
+        : "";
   const displayHint =
-    cueSource === "seed"
+    seedCue
       ? ""
-      : cueSource === "topic"
-        ? topicHint
-        : queueCue?.hint ?? "";
+      : phraseQueue.length > 0
+        ? (phraseQueue[phraseIndex]?.hint ?? "")
+        : cueSource === "topic"
+          ? topicHint
+          : "";
   const cueLoading = cuesLoading || queueLoading;
-  const isPlaceholder = !displayCue && !cueLoading;
-  const showReroll = cueSource === "ai" && !cueLoading && phraseIndex < LESSON_PHRASE_COUNT;
+  const showChineseRuby =
+    isChineseLang(effectiveSpoken) ||
+    [...rawDisplayCue].some(isCjkChar);
 
   const isLocked = recordBtn.mode === "locked";
   const segmentCap = segments.length >= targetSegments;
@@ -576,6 +544,7 @@ function RecordContent() {
 
   return (
     <div className="cam-page">
+      <div className="cam-phone-frame">
       <video
         ref={attachVideo}
         className="cam-video"
@@ -585,20 +554,31 @@ function RecordContent() {
       />
 
       <div className="cam-top">
-        <button
-          type="button"
-          className="cam-back"
-          aria-label="Back"
-          onClick={() => router.back()}
-        >
-          <AppIcon icon={ChevronLeft} size={22} className="app-icon" />
-        </button>
+        {segments.length === 0 ? (
+          <button
+            type="button"
+            className="cam-back"
+            aria-label="Back"
+            onClick={() => router.back()}
+          >
+            <AppIcon icon={ChevronLeft} size={22} className="app-icon" />
+          </button>
+        ) : (
+          <span aria-hidden className="cam-top-spacer" />
+        )}
         <div className="cam-title">
           <span className="cam-title-main">
             for {partner?.name ?? "your partner"}
           </span>
         </div>
-        <span aria-hidden className="cam-top-spacer" />
+        <button
+          type="button"
+          className="cam-profile-btn"
+          aria-label="Profile"
+          onClick={() => setProfileOpen(true)}
+        >
+          <AppIcon icon={UserRound} size={20} className="app-icon" />
+        </button>
       </div>
 
       {!partner && !denied && (
@@ -688,79 +668,6 @@ function RecordContent() {
         </div>
       )}
 
-      {/* AI starter cue / topic cue overlay */}
-      {!denied && !reviewOpen && (
-        <div className="cam-cue-bare">
-          {cueLoading ? (
-            <div className="cam-cue-bare-loading cam-cue-shimmer">
-              Finding something to say…
-            </div>
-          ) : isPlaceholder ? (
-            <div className="cam-cue-bare-main">
-              Phrase {phraseNumber} of {LESSON_PHRASE_COUNT} — tap refresh if
-              stuck
-            </div>
-          ) : displayCue ? (
-            <div className="cam-cue-bare-stack" key={cueFadeKey}>
-              <div className="cam-phrase-counter">
-                Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
-              </div>
-              <div className="cam-cue-main-row">
-                <div className="cam-cue-bare-main">{displayCue}</div>
-                {showReroll && (
-                  <button
-                    type="button"
-                    className="cam-cue-reroll-inline"
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void rerollCurrentPhrase();
-                    }}
-                    aria-label="New phrase"
-                    title="New phrase"
-                  >
-                    <AppIcon icon={RefreshCw} size={16} className="app-icon-muted" />
-                  </button>
-                )}
-              </div>
-              {displayHint && displayHint !== displayCue && (
-                <div className="cam-cue-bare-hint">{displayHint}</div>
-              )}
-            </div>
-          ) : null}
-          {cuesError && <div className="cam-cue-error">{cuesError}</div>}
-        </div>
-      )}
-
-      {/* Top-right cluster: lang pill + dice (ideas) button */}
-      {!denied && !reviewOpen && !recording && (
-        <div className="cam-top-actions">
-          <button
-            type="button"
-            className="cam-lang-pill"
-            onClick={() => setLangSheetOpen(true)}
-            aria-label={`Speaking language: ${langName(effectiveSpoken)}`}
-            title={`Speaking: ${langName(effectiveSpoken)}`}
-          >
-            <span className="cam-lang-name">
-              {langName(effectiveSpoken)}
-            </span>
-          </button>
-          <button
-            type="button"
-            className="cam-dice-btn"
-            onClick={() => {
-              setInspoTab("seeds");
-              setInspoOpen(true);
-            }}
-            aria-label="Ideas"
-            title="Ideas"
-          >
-            <AppIcon icon={Dices} size={18} className="app-icon-muted" />
-          </button>
-        </div>
-      )}
-
       {/* Toast — segment-added / SR errors */}
       {toast && !reviewOpen && (
         <div className="cam-toast">{toast}</div>
@@ -769,6 +676,55 @@ function RecordContent() {
       {/* Bottom dock */}
       {!denied && !reviewOpen && (
         <div className="cam-bottom-min">
+          {!recording && !pendingSegment && (
+            <div className="cam-cue-bare">
+              {cueLoading ? (
+                <div className="cam-cue-bare-loading cam-cue-shimmer">
+                  Loading conversation…
+                </div>
+              ) : rawDisplayCue ? (
+                <div className="cam-cue-bare-stack" key={cueFadeKey}>
+                  <div className="cam-cue-meta-row">
+                    {scenarioLabel && (
+                      <span className="cam-scenario-chip">{scenarioLabel}</span>
+                    )}
+                    <span className="cam-phrase-counter">
+                      Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
+                    </span>
+                  </div>
+                  <div className="cam-cue-main-row">
+                    <div className="cam-cue-bare-main">
+                      <ChineseText
+                        text={rawDisplayCue}
+                        isChinese={showChineseRuby}
+                        variant={chineseVariant}
+                        className="phrase-size"
+                        onDark
+                        withRuby={showChineseRuby}
+                        pairs={queueCue?.ruby}
+                      />
+                    </div>
+                    {showDice && (
+                      <button
+                        type="button"
+                        className="cam-cue-dice-btn"
+                        onClick={() => void shuffleScenario()}
+                        aria-label="Roll a new situation"
+                        title="Roll a new situation"
+                      >
+                        <AppIcon icon={Dices} size={22} className="app-icon" />
+                      </button>
+                    )}
+                  </div>
+                  {displayHint && displayHint !== rawDisplayCue && (
+                    <div className="cam-cue-bare-hint">{displayHint}</div>
+                  )}
+                </div>
+              ) : null}
+              {cuesError && <div className="cam-cue-error">{cuesError}</div>}
+            </div>
+          )}
+
           {recording && (
             <div className="cam-time-pill">
               {timeLeft}s · Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
@@ -811,10 +767,7 @@ function RecordContent() {
                   }
                 }}
               >
-                <span className="icon-btn">
-                  <AppIcon icon={RotateCcw} size={14} className="app-icon-muted" />
-                  Redo last
-                </span>
+                undo last
               </button>
               <button
                 type="button"
@@ -905,19 +858,19 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Ideas (dice) sheet — exploration prompts + custom write-your-own */}
+      {/* Situations sheet — pick a scenario or write custom cues */}
       {inspoOpen && (
         <div
           className="cam-sheet"
           role="dialog"
-          aria-label="Ideas"
+          aria-label="Situations"
           onClick={(e) => {
             if (e.target === e.currentTarget) setInspoOpen(false);
           }}
         >
           <div className="cam-sheet-card cam-sheet-ideas">
             <div className="cam-sheet-header">
-              <h3 className="cam-sheet-title">Ideas</h3>
+              <h3 className="cam-sheet-title">Situations</h3>
               <button
                 type="button"
                 className="cam-sheet-close"
@@ -933,7 +886,7 @@ function RecordContent() {
                 className={`sheet-tab ${inspoTab === "seeds" ? "active" : ""}`}
                 onClick={() => setInspoTab("seeds")}
               >
-                Prompts
+                Situations
               </button>
               <button
                 type="button"
@@ -949,24 +902,26 @@ function RecordContent() {
                 <button
                   type="button"
                   className="seed-surprise"
-                  onClick={handleSurpriseMe}
+                  onClick={() => void shuffleScenario()}
+                  disabled={segments.length > 0}
                 >
-                  Surprise me
+                  Random situation
                   <AppIcon
-                    icon={RefreshCw}
+                    icon={Dices}
                     size={14}
                     className="seed-surprise-arrow app-icon-muted"
                   />
                 </button>
                 <ul className="seed-list">
-                  {INSPO_SEEDS.map((seed, i) => (
-                    <li key={i}>
+                  {SCENARIOS.map((scenario) => (
+                    <li key={scenario.id}>
                       <button
                         type="button"
-                        className="seed-item"
-                        onClick={() => pickSeed(seed)}
+                        className={`seed-item ${scenario.id === scenarioId ? "active" : ""}`}
+                        onClick={() => void pickScenario(scenario.id)}
+                        disabled={segments.length > 0}
                       >
-                        {seed}
+                        {scenario.label}
                       </button>
                     </li>
                   ))}
@@ -1005,78 +960,24 @@ function RecordContent() {
         </div>
       )}
 
-      {/* Language sheet — one language: what you speak on camera */}
-      {langSheetOpen && (
-        <div
-          className="cam-sheet"
-          role="dialog"
-          aria-label="Language"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setLangSheetOpen(false);
-          }}
-        >
-          <div className="cam-sheet-card cam-sheet-langs">
-            <div className="cam-sheet-header">
-              <h3 className="cam-sheet-title">Language</h3>
-              <button
-                type="button"
-                className="cam-sheet-close"
-                onClick={() => setLangSheetOpen(false)}
-                aria-label="Close"
-              >
-                <AppIcon icon={X} size={18} className="app-icon-muted" />
-              </button>
-            </div>
-            <p className="lang-help lang-help-top">
-              Choose the language you&apos;ll speak in this recording. Cues and
-              speech recognition use this language; the hint below each cue is
-              in {langName(hintLanguage)}
-              {effectiveSpoken === hintLanguage
-                ? " (same language — hint is hidden)"
-                : ""}
-              .
-            </p>
-            <div className="lang-chips lang-chips-full">
-              {SUPPORTED_LANGUAGES.map((lang) => (
-                <button
-                  key={lang.code}
-                  type="button"
-                  className={`lang-chip ${
-                    isRecordLangSelected(lang, effectiveSpoken, chineseVariant)
-                      ? "active"
-                      : ""
-                  }`}
-                  onClick={() => {
-                    setSpokenLang(lang.code);
-                    setRecordSpokenLangOverride(lang.code);
-                    if (lang.chineseVariant) {
-                      setChineseVariant(lang.chineseVariant);
-                    }
-                    setLangSheetOpen(false);
-                  }}
-                >
-                  <LanguageBadge code={lang.code} />
-                  {lang.displayName}
-                </button>
-              ))}
-            </div>
-            <div className="cam-sheet-actions">
-              <button
-                type="button"
-                className="onboarding-btn"
-                onClick={() => setLangSheetOpen(false)}
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </div>
+      {profileOpen && state && (
+        <ProfileSheet state={state} onClose={() => setProfileOpen(false)} />
       )}
 
       {/* Story-format review modal */}
       {reviewOpen && segments.length > 0 && (
         <SegmentReview
           segments={segments}
+          phrases={
+            phraseQueue.length > 0
+              ? phraseQueue.map((p) => p.cue)
+              : segments.map((_, i) => cues[i] ?? `phrase ${i + 1}`)
+          }
+          isChinese={
+            isChineseLang(effectiveSpoken) ||
+            phraseQueue.some((p) => [...p.cue].some(isCjkChar))
+          }
+          chineseVariant={chineseVariant}
           startIdx={reviewIdx}
           onClose={() => setReviewOpen(false)}
           onRedoSegment={(id) => {
@@ -1096,12 +997,16 @@ function RecordContent() {
           languageName={langName(effectiveSpoken)}
         />
       )}
+      </div>
     </div>
   );
 }
 
 interface SegmentReviewProps {
   segments: RecordingSegment[];
+  phrases: string[];
+  isChinese: boolean;
+  chineseVariant: import("@/lib/chinese").ChineseVariant;
   startIdx: number;
   onClose: () => void;
   onRedoSegment: (id: string) => void;
@@ -1117,6 +1022,9 @@ interface SegmentReviewProps {
 
 function SegmentReview({
   segments,
+  phrases,
+  isChinese,
+  chineseVariant,
   startIdx,
   onClose,
   onRedoSegment,
@@ -1132,9 +1040,10 @@ function SegmentReview({
   const [idx, setIdx] = useState(Math.min(startIdx, segments.length - 1));
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [playing, setPlaying] = useState(true);
-  const [progress, setProgress] = useState(0); // 0..1 of current segment
+  const [progress, setProgress] = useState(0);
 
   const current = segments[idx];
+  const currentPhrase = phrases[idx] ?? "";
   const totalSec = useMemo(
     () => Math.round(segments.reduce((a, s) => a + s.durationMs, 0) / 1000),
     [segments],
@@ -1159,6 +1068,7 @@ function SegmentReview({
     const onEnded = () => {
       if (idx + 1 < segments.length) {
         setIdx(idx + 1);
+        setPlaying(true);
       } else {
         setPlaying(false);
       }
@@ -1185,11 +1095,17 @@ function SegmentReview({
 
   const onTap = (side: "left" | "right") => {
     if (side === "right") {
-      if (idx + 1 < segments.length) setIdx(idx + 1);
+      if (idx + 1 < segments.length) selectPhrase(idx + 1);
     } else {
-      if (idx > 0) setIdx(idx - 1);
+      if (idx > 0) selectPhrase(idx - 1);
       else if (videoRef.current) videoRef.current.currentTime = 0;
     }
+  };
+
+  const selectPhrase = (i: number) => {
+    setIdx(i);
+    setPlaying(true);
+    setProgress(0);
   };
 
   return (
@@ -1260,6 +1176,44 @@ function SegmentReview({
           {totalSec}s · {phraseCount} of {LESSON_PHRASE_COUNT} phrases · in{" "}
           {languageName}
         </div>
+
+        <div className="story-review-phrases" role="list">
+          {segments.map((seg, i) => (
+            <button
+              key={seg.id}
+              type="button"
+              role="listitem"
+              className={`story-review-phrase ${i === idx ? "active" : ""}`}
+              onClick={() => selectPhrase(i)}
+            >
+              <span className="story-review-phrase-num">{i + 1}</span>
+              <span className="story-review-phrase-text">
+                <ChineseText
+                  text={phrases[i] ?? ""}
+                  isChinese={isChinese}
+                  variant={chineseVariant}
+                  onDark
+                />
+              </span>
+              <span className="story-review-phrase-play">
+                {i === idx && playing ? "playing" : "play"}
+              </span>
+            </button>
+          ))}
+        </div>
+
+        {currentPhrase ? (
+          <div className="story-review-current-phrase">
+            <ChineseText
+              text={currentPhrase}
+              isChinese={isChinese}
+              variant={chineseVariant}
+              onDark
+              className="phrase-size"
+            />
+          </div>
+        ) : null}
+
         <textarea
           className="freeform-textarea story-review-notes"
           rows={2}

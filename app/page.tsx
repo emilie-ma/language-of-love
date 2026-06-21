@@ -13,13 +13,13 @@ import {
 } from "./components/AppIcons";
 import LangGrid from "./components/LangGrid";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
-import { saveCoupleLocal } from "@/lib/couple-client";
+import { getStoredCouple, saveCoupleLocal } from "@/lib/couple-client";
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
 }
 
-type Mode = "choose" | "form" | "invite";
+type Mode = "choose" | "form" | "invite" | "signin";
 type FormKind = "start" | "join";
 type StarterStep = "profile" | "languages" | "partner";
 type JoinStep = "details";
@@ -80,8 +80,12 @@ function OnboardingInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const presetJoin = searchParams.get("join")?.trim().toUpperCase() ?? "";
+  const presetToken = searchParams.get("token")?.trim() ?? "";
+  const presetSignIn = searchParams.get("signin") === "1";
 
-  const [mode, setMode] = useState<Mode>(presetJoin ? "form" : "choose");
+  const [mode, setMode] = useState<Mode>(
+    presetJoin ? "form" : presetSignIn ? "signin" : "choose",
+  );
   const [kind, setKind] = useState<FormKind>(presetJoin ? "join" : "start");
   const [formStep, setFormStep] = useState<FormStep>(
     presetJoin ? "details" : "profile",
@@ -104,8 +108,22 @@ function OnboardingInner() {
     "idle" | "sending" | "sent" | "manual" | "error"
   >("idle");
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [signInEmail, setSignInEmail] = useState("");
+  const [signInStatus, setSignInStatus] = useState<
+    "idle" | "sending" | "sent" | "error"
+  >("idle");
+  const [signInMessage, setSignInMessage] = useState<string | null>(null);
+  const [joinRecoverable, setJoinRecoverable] = useState(false);
+
+  const startSignIn = () => {
+    setMode("signin");
+    setError(null);
+    setSignInStatus("idle");
+    setSignInMessage(null);
+  };
 
   const startKind = (k: FormKind) => {
+    setJoinRecoverable(false);
     setKind(k);
     setMode("form");
     setFormStep(k === "join" ? "details" : "profile");
@@ -115,7 +133,7 @@ function OnboardingInner() {
   const sendInviteEmail = async (params: {
     to: string;
     starterName: string;
-    code: string;
+    coupleId: string;
   }) => {
     setEmailStatus("sending");
     setEmailError(null);
@@ -128,6 +146,7 @@ function OnboardingInner() {
       const { ok, data } = await parseApiJson<{
         error?: string;
         configured?: boolean;
+        code?: string;
       }>(res);
       if (!ok) {
         if (res.status === 503 && data.configured === false) {
@@ -135,6 +154,18 @@ function OnboardingInner() {
           return;
         }
         throw new Error(apiErrorMessage(data, "Could not send invite email"));
+      }
+      if (data.code) {
+        setCreatedInvite((prev) =>
+          prev ? { ...prev, code: data.code! } : prev,
+        );
+        const stored = getStoredCouple();
+        if (stored && stored.session.coupleId === params.coupleId) {
+          saveCoupleLocal({
+            memberId: stored.memberId,
+            session: { ...stored.session, inviteCode: data.code! },
+          });
+        }
       }
       setEmailStatus("sent");
     } catch (e) {
@@ -182,7 +213,7 @@ function OnboardingInner() {
       void sendInviteEmail({
         to: partnerEmail.trim(),
         starterName: name.trim(),
-        code: invite.code,
+        coupleId: invite.coupleId,
       });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -194,23 +225,55 @@ function OnboardingInner() {
   const joinCouple = async () => {
     setLoading(true);
     setError(null);
+    setJoinRecoverable(false);
     try {
+      const normalizedCode = inviteCode.trim().toUpperCase();
+      const inviteToken =
+        presetToken ||
+        (typeof window !== "undefined"
+          ? (() => {
+              try {
+                return localStorage.getItem("lol_invite_token")?.trim() ?? "";
+              } catch {
+                return "";
+              }
+            })()
+          : "");
+
       const res = await fetch("/api/couple", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "join",
-          inviteCode: inviteCode.trim().toUpperCase(),
+          inviteCode: normalizedCode,
+          ...(inviteToken ? { inviteToken } : {}),
           name,
         }),
       });
       const { ok, data } = await parseApiJson<{
         error?: string;
+        linked?: boolean;
+        expired?: boolean;
+        recoverable?: boolean;
         memberId: string;
         session: Parameters<typeof saveCoupleLocal>[0]["session"];
         inviteToken?: string | null;
       }>(res);
-      if (!ok) throw new Error(apiErrorMessage(data, "Could not join"));
+      if (!ok) {
+        let message = apiErrorMessage(data, "Could not join");
+        if (data.recoverable) {
+          setJoinRecoverable(true);
+        }
+        if (
+          res.status === 404 &&
+          typeof window !== "undefined" &&
+          window.location.hostname === "localhost"
+        ) {
+          message +=
+            " Local dev doesn't share invite codes with the live app — use https://language-of-love.vercel.app to join.";
+        }
+        throw new Error(message);
+      }
       saveCoupleLocal(
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
@@ -220,6 +283,47 @@ function OnboardingInner() {
       setError(e instanceof Error ? e.message : "Something went wrong");
     } finally {
       setLoading(false);
+    }
+  };
+
+  const sendSignInLink = async () => {
+    setSignInStatus("sending");
+    setSignInMessage(null);
+    try {
+      const res = await fetch("/api/auth/send-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: signInEmail.trim() }),
+      });
+      const { ok, data } = await parseApiJson<{
+        error?: string;
+        message?: string;
+        configured?: boolean;
+        hint?: string;
+        previewLink?: string;
+      }>(res);
+      if (!ok) {
+        if (res.status === 503 && data.configured === false) {
+          throw new Error(
+            data.hint ??
+              "Email sign-in is not set up yet — use your invite code or ask your partner.",
+          );
+        }
+        throw new Error(apiErrorMessage(data, "Could not send sign-in link"));
+      }
+      setSignInStatus("sent");
+      let msg =
+        data.message ??
+        "If we found an account for that email, a sign-in link is on its way.";
+      if (data.previewLink) {
+        msg += `\n\nDev link (tap or copy):\n${data.previewLink}`;
+      }
+      setSignInMessage(msg);
+    } catch (e) {
+      setSignInStatus("error");
+      setSignInMessage(
+        e instanceof Error ? e.message : "Could not send sign-in link",
+      );
     }
   };
 
@@ -250,6 +354,70 @@ function OnboardingInner() {
               <h3>Join partner</h3>
             </button>
           </div>
+          <button
+            type="button"
+            className="onboarding-text-link"
+            onClick={startSignIn}
+          >
+            Welcome back — sign in with email
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (mode === "signin") {
+    return (
+      <AppShell hideNav>
+        <div className="onboarding page-pad">
+          <button
+            type="button"
+            className="back-link"
+            onClick={() => setMode("choose")}
+          >
+            <span className="icon-btn">
+              <AppIcon icon={ChevronLeft} size={16} />
+              Back
+            </span>
+          </button>
+          <OnboardingStepHeader step={1} total={1} title="Welcome back" />
+          <div className="onboarding-field-group">
+            <input
+              className="text-input-field"
+              type="email"
+              placeholder="Your email"
+              value={signInEmail}
+              onChange={(e) => setSignInEmail(e.target.value)}
+              autoFocus
+              autoComplete="email"
+            />
+          </div>
+          <p className="onboarding-hint">
+            We&apos;ll email you a link — no password. Use the same email you
+            entered when you started or were invited. You don&apos;t need a new
+            account each time — log out, then sign back in here.
+          </p>
+          <p className="onboarding-hint">
+            Testing fresh onboarding? Use Gmail +tags (e.g. you+starter@gmail.com
+            and you+partner@gmail.com) — only two addresses needed.
+          </p>
+          {signInMessage && (
+            <p
+              className={
+                signInStatus === "error" ? "form-error" : "onboarding-hint"
+              }
+            >
+              {signInMessage}
+            </p>
+          )}
+          <button
+            type="button"
+            className="onboarding-btn"
+            disabled={!isValidEmail(signInEmail) || signInStatus === "sending"}
+            onClick={() => void sendSignInLink()}
+          >
+            {signInStatus === "sending" ? "Sending…" : "Email me a link"}
+          </button>
         </div>
       </AppShell>
     );
@@ -411,6 +579,15 @@ function OnboardingInner() {
               from their profile.
             </p>
             {error && <p className="form-error">{error}</p>}
+            {joinRecoverable && (
+              <button
+                type="button"
+                className="onboarding-text-link"
+                onClick={startSignIn}
+              >
+                Sign in with your email instead
+              </button>
+            )}
             <button
               type="button"
               className="onboarding-btn"

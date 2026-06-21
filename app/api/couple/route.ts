@@ -1,17 +1,19 @@
 import { NextResponse } from "next/server";
-import type { CoupleMember, CoupleSession, Lesson } from "@/lib/types";
+import type { CoupleMember, CoupleSession } from "@/lib/types";
 import {
   blobConfigured,
   generateId,
   generateInviteCode,
   getCouple,
   getCoupleByInvite,
+  isInviteCodeUsed,
   kvConfigured,
-  listLessonsByKind,
+  markInviteCodeUsed,
   normalizeInviteCode,
   persistenceConfigured,
+  removeInviteCodeFromIndex,
+  rotateInviteCode,
   saveCouple,
-  saveLesson,
 } from "@/lib/server-store";
 import {
   inviteTokensAvailable,
@@ -20,9 +22,6 @@ import {
 } from "@/lib/invite-token";
 import { normalizeLangCode } from "@/lib/languages";
 import { inferPartnerLanguages } from "@/lib/onboarding-inference";
-import { buildStarterLesson } from "@/lib/starter-script";
-
-const STARTER_AUTHOR = "Language of Love";
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -49,38 +48,6 @@ async function resolveSessionByInvite(
   return fromToken;
 }
 
-async function ensureStarterLesson(
-  session: CoupleSession,
-  starter: CoupleMember,
-): Promise<Lesson | null> {
-  if ((await listLessonsByKind(session.coupleId, "starter")).length > 0) {
-    return null;
-  }
-  const built = buildStarterLesson({
-    starterName: starter.name,
-    starterSpeaks: starter.speaks,
-    starterLearning: starter.learning,
-  });
-  const lesson: Lesson = {
-    id: generateId("lesson"),
-    coupleId: session.coupleId,
-    topic: "starter",
-    topicLabel: "Welcome from your partner",
-    script: built.script,
-    phrases: built.phrases,
-    phraseLang: built.phraseLang,
-    glossLang: built.glossLang,
-    notes: `${starter.name} started your shared space and queued this little hello while you join.`,
-    createdBy: STARTER_AUTHOR,
-    authorMemberId: starter.id,
-    createdByRole: "starter",
-    createdAt: new Date().toISOString(),
-    kind: "starter",
-  };
-  await saveLesson(lesson);
-  return lesson;
-}
-
 export async function POST(request: Request) {
   if (!storageAvailable()) {
     return NextResponse.json(
@@ -92,6 +59,18 @@ export async function POST(request: Request) {
     );
   }
 
+  try {
+    return await handleCouplePost(request);
+  } catch (err) {
+    console.error("POST /api/couple failed:", err);
+    return NextResponse.json(
+      { error: "Could not complete couple request. Try again in a moment." },
+      { status: 500 },
+    );
+  }
+}
+
+async function handleCouplePost(request: Request) {
   const body = await request.json();
   const action = body.action as string;
 
@@ -158,7 +137,16 @@ export async function POST(request: Request) {
     };
 
     await saveCouple(session);
-    await ensureStarterLesson(session, member);
+    const persisted = await getCoupleByInvite(inviteCode);
+    if (!persisted) {
+      return NextResponse.json(
+        {
+          error:
+            "Could not save your couple space — invite codes need working storage (Vercel Blob or Upstash Redis).",
+        },
+        { status: 503 },
+      );
+    }
     const inviteToken = signInviteToken(session);
     return NextResponse.json({ session, memberId: member.id, inviteToken });
   }
@@ -185,6 +173,17 @@ export async function POST(request: Request) {
       inviteToken?.trim(),
     );
     if (!existing) {
+      if (await isInviteCodeUsed(normalizedCode)) {
+        return NextResponse.json(
+          {
+            error:
+              "This invite code has expired — it only works once. Sign in with your email to get back in.",
+            expired: true,
+            recoverable: true,
+          },
+          { status: 410 },
+        );
+      }
       const hint =
         kvConfigured() || blobConfigured()
           ? "Code not found — double-check the 6-character code with your partner."
@@ -193,7 +192,12 @@ export async function POST(request: Request) {
     }
     if (existing.members.length >= 2) {
       return NextResponse.json(
-        { error: "This couple is already linked" },
+        {
+          error:
+            "This couple is already linked. Sign in with your email to open your space on this device.",
+          linked: true,
+          recoverable: true,
+        },
         { status: 409 },
       );
     }
@@ -221,9 +225,7 @@ export async function POST(request: Request) {
       members: [...existing.members, member],
     };
     await saveCouple(session);
-
-    const starterMember = session.members.find((m) => m.role === "starter");
-    if (starterMember) await ensureStarterLesson(session, starterMember);
+    await markInviteCodeUsed(existing.inviteCode);
 
     const nextInviteToken = signInviteToken(session);
     return NextResponse.json({
@@ -231,6 +233,28 @@ export async function POST(request: Request) {
       memberId: member.id,
       inviteToken: nextInviteToken,
     });
+  }
+
+  if (action === "refreshInviteCode") {
+    const { coupleId } = body as { coupleId?: string };
+    if (!coupleId?.trim()) {
+      return NextResponse.json({ error: "coupleId is required" }, { status: 400 });
+    }
+
+    const existing = await getCouple(coupleId.trim());
+    if (!existing) {
+      return NextResponse.json({ error: "Couple not found" }, { status: 404 });
+    }
+    if (existing.members.length >= 2) {
+      return NextResponse.json(
+        { error: "Your partner already joined — no invite code needed." },
+        { status: 409 },
+      );
+    }
+
+    const session = await rotateInviteCode(existing);
+    const inviteToken = signInviteToken(session);
+    return NextResponse.json({ session, inviteToken, inviteCode: session.inviteCode });
   }
 
   return NextResponse.json({ error: "Unknown action" }, { status: 400 });
@@ -248,12 +272,32 @@ export async function GET(request: Request) {
       inviteToken?.trim() ?? undefined,
     );
     if (!session) {
+      if (await isInviteCodeUsed(normalizeInviteCode(code))) {
+        return NextResponse.json(
+          {
+            error:
+              "This invite code has expired. Sign in with your email to get back in.",
+            expired: true,
+            recoverable: true,
+          },
+          { status: 410 },
+        );
+      }
       return NextResponse.json(
         {
           error:
             "Code not found — ask your partner for a new invite code or double-check the one you entered.",
         },
         { status: 404 },
+      );
+    }
+    if (session.members.length >= 2) {
+      return NextResponse.json(
+        {
+          error: "This couple is already linked.",
+          linked: true,
+        },
+        { status: 409 },
       );
     }
     return NextResponse.json({ session });
