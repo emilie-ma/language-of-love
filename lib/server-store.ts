@@ -89,6 +89,83 @@ function blobIdPath(coupleId: string): string {
   return `couples/id/${coupleId}.json`;
 }
 
+function blobLessonPath(coupleId: string, lessonId: string): string {
+  return `lessons/${coupleId}/${lessonId}.json`;
+}
+
+function blobLessonByIdPath(lessonId: string): string {
+  return `lessons/id/${lessonId}.json`;
+}
+
+function blobLessonIndexPath(coupleId: string): string {
+  return `lessons/${coupleId}/index.json`;
+}
+
+async function saveLessonBlob(lesson: Lesson): Promise<void> {
+  if (!blobConfigured()) return;
+  try {
+    const { put } = await import("@vercel/blob");
+    const body = JSON.stringify(lesson);
+    const opts = {
+      access: "public" as const,
+      addRandomSuffix: false,
+      contentType: "application/json",
+    };
+    await put(blobLessonPath(lesson.coupleId, lesson.id), body, opts);
+    await put(blobLessonByIdPath(lesson.id), body, opts);
+    const ids = await listLessonIdsFromBlob(lesson.coupleId);
+    if (!ids.includes(lesson.id)) {
+      await put(
+        blobLessonIndexPath(lesson.coupleId),
+        JSON.stringify([lesson.id, ...ids]),
+        opts,
+      );
+    }
+  } catch (err) {
+    console.error("saveLessonBlob failed:", err);
+  }
+}
+
+async function listLessonIdsFromBlob(coupleId: string): Promise<string[]> {
+  if (!blobConfigured()) return [];
+  const { head } = await import("@vercel/blob");
+  try {
+    const meta = await head(blobLessonIndexPath(coupleId));
+    const res = await fetch(meta.url, { cache: "no-store" });
+    if (!res.ok) return [];
+    const parsed = (await res.json()) as unknown;
+    return Array.isArray(parsed)
+      ? parsed.filter((id): id is string => typeof id === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+async function getLessonBlob(
+  coupleId: string,
+  lessonId: string,
+): Promise<Lesson | undefined> {
+  if (!blobConfigured()) return undefined;
+  const { head } = await import("@vercel/blob");
+  try {
+    const meta = await head(blobLessonPath(coupleId, lessonId));
+    const res = await fetch(meta.url, { cache: "no-store" });
+    if (!res.ok) return undefined;
+    return (await res.json()) as Lesson;
+  } catch {
+    return undefined;
+  }
+}
+
+async function listLessonsFromBlob(coupleId: string): Promise<Lesson[]> {
+  const ids = await listLessonIdsFromBlob(coupleId);
+  const lessons = await Promise.all(
+    ids.map((id) => getLessonBlob(coupleId, id)),
+  );
+  return lessons.filter((l): l is Lesson => Boolean(l));
+}
+
 async function saveCoupleBlob(session: CoupleSession): Promise<void> {
   if (!blobConfigured()) return;
   try {
@@ -392,6 +469,7 @@ export async function getCoupleByInvite(
 }
 
 export async function saveLesson(lesson: Lesson): Promise<void> {
+  let kvSaved = false;
   if (kvConfigured()) {
     try {
       const kv = await getKv();
@@ -401,45 +479,110 @@ export async function saveLesson(lesson: Lesson): Promise<void> {
       if (!existing.includes(lesson.id)) {
         await kv.set(listKey, [lesson.id, ...existing]);
       }
-      return;
+      kvSaved = true;
     } catch (err) {
       console.error("KV saveLesson failed:", err);
     }
   }
 
-  const store = memoryStore();
-  store.lessons.set(lesson.id, lesson);
-  const list = store.lessonsByCouple.get(lesson.coupleId) ?? [];
-  if (!list.includes(lesson.id)) {
-    list.unshift(lesson.id);
-    store.lessonsByCouple.set(lesson.coupleId, list);
+  if (!kvSaved) {
+    const store = memoryStore();
+    store.lessons.set(lesson.id, lesson);
+    const list = store.lessonsByCouple.get(lesson.coupleId) ?? [];
+    if (!list.includes(lesson.id)) {
+      list.unshift(lesson.id);
+      store.lessonsByCouple.set(lesson.coupleId, list);
+    }
   }
+
+  await saveLessonBlob(lesson);
+}
+
+export async function deleteLesson(
+  id: string,
+  coupleId: string,
+): Promise<void> {
+  if (kvConfigured()) {
+    try {
+      const kv = await getKv();
+      await kv.del(`${LESSON_PREFIX}${id}`);
+      const listKey = `${LESSONS_LIST_PREFIX}${coupleId}`;
+      const existing = (await kv.get<string[]>(listKey)) ?? [];
+      await kv.set(
+        listKey,
+        existing.filter((lid) => lid !== id),
+      );
+    } catch (err) {
+      console.error("KV deleteLesson failed:", err);
+    }
+  }
+  const store = memoryStore();
+  store.lessons.delete(id);
+  const list = store.lessonsByCouple.get(coupleId) ?? [];
+  store.lessonsByCouple.set(
+    coupleId,
+    list.filter((lid) => lid !== id),
+  );
 }
 
 export async function getLesson(id: string): Promise<Lesson | undefined> {
   if (kvConfigured()) {
-    const kv = await getKv();
-    const lesson = await kv.get<Lesson>(`${LESSON_PREFIX}${id}`);
-    return lesson ?? undefined;
+    try {
+      const kv = await getKv();
+      const lesson = await kv.get<Lesson>(`${LESSON_PREFIX}${id}`);
+      if (lesson) return lesson;
+    } catch (err) {
+      console.error("KV getLesson failed:", err);
+    }
   }
-  return memoryStore().lessons.get(id);
+
+  const fromMemory = memoryStore().lessons.get(id);
+  if (fromMemory) return fromMemory;
+
+  if (blobConfigured()) {
+    const { head } = await import("@vercel/blob");
+    try {
+      const meta = await head(blobLessonByIdPath(id));
+      const res = await fetch(meta.url, { cache: "no-store" });
+      if (res.ok) return (await res.json()) as Lesson;
+    } catch {
+      // fall through
+    }
+  }
+
+  return undefined;
 }
 
 export async function listLessons(coupleId: string): Promise<Lesson[]> {
+  const merged = new Map<string, Lesson>();
+
   if (kvConfigured()) {
-    const kv = await getKv();
-    const ids = (await kv.get<string[]>(`${LESSONS_LIST_PREFIX}${coupleId}`)) ?? [];
-    const lessons = await Promise.all(
-      ids.map((id) => kv.get<Lesson>(`${LESSON_PREFIX}${id}`)),
-    );
-    return lessons.filter((l): l is Lesson => Boolean(l));
+    try {
+      const kv = await getKv();
+      const ids = (await kv.get<string[]>(`${LESSONS_LIST_PREFIX}${coupleId}`)) ?? [];
+      const lessons = await Promise.all(
+        ids.map((id) => kv.get<Lesson>(`${LESSON_PREFIX}${id}`)),
+      );
+      for (const lesson of lessons) {
+        if (lesson) merged.set(lesson.id, lesson);
+      }
+    } catch (err) {
+      console.error("KV listLessons failed:", err);
+    }
   }
 
   const store = memoryStore();
-  const ids = store.lessonsByCouple.get(coupleId) ?? [];
-  return ids
-    .map((id) => store.lessons.get(id))
-    .filter((l): l is Lesson => Boolean(l));
+  const memoryIds = store.lessonsByCouple.get(coupleId) ?? [];
+  for (const id of memoryIds) {
+    const lesson = store.lessons.get(id);
+    if (lesson) merged.set(lesson.id, lesson);
+  }
+
+  for (const lesson of await listLessonsFromBlob(coupleId)) {
+    merged.set(lesson.id, lesson);
+  }
+
+  return [...merged.values()];
 }
 
 export async function listLessonsByKind(

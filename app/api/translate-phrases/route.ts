@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { staticTranslationForPhrase } from "@/lib/conversation-scripts";
 import { langName } from "@/lib/languages";
 
 interface Body {
@@ -7,9 +8,12 @@ interface Body {
   toLang: string;
 }
 
-function fallback(phrases: string[]): string[] {
-  // No AI key — return placeholders that nudge the partner to ask their S/O.
-  return phrases.map(() => "(ask your partner for the translation)");
+function fallback(phrases: string[], staticHits: (string | null)[]): string[] {
+  // No AI — use exact scripted translations where we have them, else nudge
+  // the partner to ask their S/O.
+  return phrases.map(
+    (_, i) => staticHits[i] ?? "(ask your partner for the translation)",
+  );
 }
 
 export async function POST(request: Request) {
@@ -20,13 +24,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ translations: [] });
   }
 
+  // Phrases from the static conversation scripts have exact human translations.
+  const staticHits = phrases.map(
+    (p) => staticTranslationForPhrase(p, toLang) ?? null,
+  );
+  if (staticHits.every((t) => t !== null)) {
+    return NextResponse.json({ translations: staticHits, source: "static" });
+  }
+
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey || fromLang === toLang) {
     return NextResponse.json({
       translations:
         fromLang === toLang
           ? phrases.map((p) => p)
-          : fallback(phrases),
+          : fallback(phrases, staticHits),
       source: "fallback",
     });
   }
@@ -62,13 +74,15 @@ ${JSON.stringify(phrases)}`,
     if (match) {
       const arr = JSON.parse(match[0]) as string[];
       if (Array.isArray(arr) && arr.length === phrases.length) {
-        return NextResponse.json({ translations: arr, source: "ai" });
+        // Exact scripted translations still win over the AI's phrasing.
+        const merged = arr.map((t, i) => staticHits[i] ?? t);
+        return NextResponse.json({ translations: merged, source: "ai" });
       }
     }
     throw new Error("Bad translation payload");
   } catch {
     return NextResponse.json({
-      translations: fallback(phrases),
+      translations: fallback(phrases, staticHits),
       source: "fallback",
     });
   }

@@ -116,6 +116,7 @@ struct APIClient {
         email: String,
         speaks: String,
         learning: String,
+        partnerName: String,
         partnerEmail: String
     ) async throws -> CreateCoupleResponse {
         try await request("/api/couple", method: "POST", body: [
@@ -124,16 +125,20 @@ struct APIClient {
             "starterEmail": email,
             "speaks": speaks,
             "learning": learning,
+            "partnerName": partnerName,
             "partnerEmail": partnerEmail,
         ])
     }
 
-    func joinCouple(code: String, name: String, inviteToken: String?) async throws -> JoinCoupleResponse {
+    func joinCouple(code: String, name: String, email: String? = nil, inviteToken: String? = nil) async throws -> JoinCoupleResponse {
         var body: [String: Any] = [
             "action": "join",
             "inviteCode": code.uppercased(),
             "name": name,
         ]
+        if let email, !email.trimmingCharacters(in: .whitespaces).isEmpty {
+            body["email"] = email.trimmingCharacters(in: .whitespaces)
+        }
         if let inviteToken, !inviteToken.isEmpty {
             body["inviteToken"] = inviteToken
         }
@@ -141,7 +146,20 @@ struct APIClient {
     }
 
     func fetchCouple(coupleId: String) async throws -> CoupleSession {
-        let res: CoupleFetchResponse = try await request("/api/couple?coupleId=\(coupleId)")
+        let encoded = coupleId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? coupleId
+        let res: CoupleFetchResponse = try await request("/api/couple?coupleId=\(encoded)")
+        return res.session
+    }
+
+    /// Persist a new teaching language for the member. The server mirrors it
+    /// onto the partner's `learning` so cue generation picks it up everywhere.
+    func updateTeachingLanguage(coupleId: String, memberId: String, speaks: String) async throws -> CoupleSession {
+        let res: CoupleFetchResponse = try await request("/api/couple", method: "POST", body: [
+            "action": "updateLanguages",
+            "coupleId": coupleId,
+            "memberId": memberId,
+            "speaks": speaks,
+        ])
         return res.session
     }
 
@@ -229,8 +247,12 @@ struct APIClient {
         spokenLang: String,
         learnerNative: String,
         chineseVariant: ChineseVariant?
-    ) async throws -> [[WordBreakdown]] {
-        struct Response: Decodable { let breakdowns: [[WordBreakdown]] }
+    ) async throws -> (breakdowns: [[WordBreakdown]], phraseTranslations: [String?], fromAI: Bool) {
+        struct Response: Decodable {
+            let breakdowns: [[WordBreakdown]]
+            let phraseTranslations: [String?]?
+            let source: String?
+        }
         var body: [String: Any] = [
             "phrases": phrases,
             "spokenLang": spokenLang,
@@ -240,7 +262,7 @@ struct APIClient {
             body["chineseVariant"] = chineseVariant.rawValue
         }
         let res: Response = try await request("/api/phrase-breakdown", method: "POST", body: body)
-        return res.breakdowns
+        return (res.breakdowns, res.phraseTranslations ?? [], res.source == "ai")
     }
 
     func fetchLesson(id: String) async throws -> Lesson {
@@ -260,13 +282,21 @@ struct APIClient {
         return res.lesson
     }
 
+    func deleteLesson(id: String, coupleId: String) async throws {
+        struct Ok: Decodable { let ok: Bool }
+        let encoded = coupleId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? coupleId
+        let _: Ok = try await request("/api/lessons/\(id)?coupleId=\(encoded)", method: "DELETE")
+    }
+
     func fetchCueBatch(
         partnerLearning: String,
         speakerNative: String,
         count: Int = 4,
         chineseVariant: ChineseVariant? = nil,
         scenarioId: String? = nil,
-        shuffleScenario: Bool = false
+        shuffleScenario: Bool = false,
+        entryNumber: Int? = nil,
+        usedPhraseKeys: [String]? = nil
     ) async throws -> CueBatchResponse {
         var body: [String: Any] = [
             "partnerLearning": partnerLearning,
@@ -281,6 +311,12 @@ struct APIClient {
         }
         if shuffleScenario {
             body["shuffleScenario"] = true
+        }
+        if let entryNumber {
+            body["entryNumber"] = entryNumber
+        }
+        if let usedPhraseKeys, !usedPhraseKeys.isEmpty {
+            body["usedPhraseKeys"] = usedPhraseKeys
         }
         return try await request("/api/cue-batch", method: "POST", body: body)
     }
@@ -310,5 +346,26 @@ struct APIClient {
             "toLang": to,
         ])
         return res.translations
+    }
+
+    struct PronunciationScoreResult: Decodable {
+        let overall: Int
+        let words: Int
+        let pronunciation: Int
+        let clarity: Int
+        let transcript: String
+        let feedback: String
+    }
+
+    func scorePronunciation(
+        expectedPhrase: String,
+        transcript: String,
+        language: String
+    ) async throws -> PronunciationScoreResult {
+        try await request("/api/pronunciation-score", method: "POST", body: [
+            "expectedPhrase": expectedPhrase,
+            "transcript": transcript,
+            "language": language,
+        ])
     }
 }

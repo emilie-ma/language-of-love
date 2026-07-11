@@ -58,6 +58,53 @@ async function resolveCoupleAccountByEmailScan(
   return null;
 }
 
+function namesMatch(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** Match a couple member by the email on file (starter or partner slot). */
+export function resolveMemberOnCoupleByEmail(
+  session: CoupleSession,
+  email: string,
+): { member: CoupleMember; role: CoupleRole } | null {
+  const normalized = normalizeAccountEmail(email);
+  if (!normalized) return null;
+
+  if (session.starterEmail?.trim().toLowerCase() === normalized) {
+    const member = session.members.find((m) => m.role === "starter");
+    if (member) return { member, role: "starter" };
+  }
+
+  if (session.partnerEmail?.trim().toLowerCase() === normalized) {
+    const member = session.members.find((m) => m.role === "partner");
+    if (member) return { member, role: "partner" };
+  }
+
+  return null;
+}
+
+/** True when email matches the invited partner who has not joined yet. */
+export function isPendingPartnerEmail(
+  session: CoupleSession,
+  email: string,
+): boolean {
+  const normalized = normalizeAccountEmail(email);
+  if (!normalized) return false;
+  if (session.members.some((m) => m.role === "partner")) return false;
+  return session.partnerEmail?.trim().toLowerCase() === normalized;
+}
+
+/** Verify name matches the member resolved from email on this couple. */
+export function memberIdentityMatches(
+  session: CoupleSession,
+  email: string,
+  name: string,
+): { member: CoupleMember; role: CoupleRole } | null {
+  const resolved = resolveMemberOnCoupleByEmail(session, email);
+  if (!resolved || !namesMatch(resolved.member.name, name)) return null;
+  return resolved;
+}
+
 /** Partner was invited by email but has not joined yet. */
 export async function resolvePendingPartnerInvite(
   email: string,

@@ -8,7 +8,11 @@ export interface ConversationTurnInput {
   role: ConversationRole;
   cue: string;
   hint: string;
-  /** For learner turns — the teacher question they are answering. */
+  /** What the partner should say back — practiced separately, not recorded by sender. */
+  partnerLine?: string;
+  /** English gloss of partnerLine so the learner knows what they're saying. */
+  partnerLineHint?: string;
+  /** @deprecated Legacy learner turns — use partnerLine on teacher prompts instead. */
   promptContext?: string;
 }
 
@@ -27,6 +31,8 @@ export interface CoupleSession {
   /** Starter's email — collected at onboarding. */
   starterEmail?: string;
   partnerEmail?: string;
+  /** Name the starter entered for their partner during onboarding. */
+  partnerName?: string;
   createdAt: string;
 }
 
@@ -70,9 +76,13 @@ export interface PhraseEntry {
   breakdown?: WordBreakdown[];
   /** Character set used when breakdown was generated. */
   chineseVariant?: ChineseVariant;
-  /** teacher = ask/listen; learner = partner responds in practice. */
+  /** teacher = sender prompt; learner = legacy — filtered out of new lessons. */
   turnRole?: ConversationRole;
-  /** Teacher line the learner turn answers — shown in respond drills. */
+  /** Expected partner response in the target language. */
+  partnerLine?: string;
+  /** English gloss of partnerLine so the learner knows what they're saying. */
+  partnerLineHint?: string;
+  /** @deprecated */
   promptContext?: string;
 }
 
@@ -100,6 +110,8 @@ export interface LessonSegment {
   thumbnailBase64?: string;
   /** Raw transcript chunks captured during this segment. */
   transcript?: TranscriptSegment[];
+  /** MIME type when stored as a data URL (helps iOS pick file extension). */
+  videoMime?: string;
 }
 
 export interface Lesson {

@@ -25,6 +25,9 @@ async function json<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+const PARTNER_EMAIL = "sam@example.com";
+const STARTER_EMAIL = "alex@example.com";
+
 describe("POST /api/couple", () => {
   it("create requires partnerEmail", async () => {
     const res = await coupleRequest({
@@ -32,7 +35,7 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "zh-CN",
-      starterEmail: "alex@example.com",
+      starterEmail: STARTER_EMAIL,
     });
     expect(res.status).toBe(400);
     const data = await json<{ error: string }>(res);
@@ -45,8 +48,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "zh-CN",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     expect(res.status).toBe(200);
     const data = await json<{
@@ -63,8 +66,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "zh-CN",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const createdData = await json<{
       session: { inviteCode: string };
@@ -78,6 +81,7 @@ describe("POST /api/couple", () => {
       inviteCode: createdData.session.inviteCode,
       inviteToken: createdData.inviteToken,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinRes.status).toBe(200);
     const joined = await json<{
@@ -95,8 +99,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "zh-CN",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const createdData = await json<{
       session: { inviteCode: string; coupleId: string };
@@ -109,6 +113,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: createdData.session.inviteCode,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinRes.status).toBe(200);
     const joined = await json<{ session: { members: unknown[] } }>(joinRes);
@@ -121,8 +126,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "zh-CN",
       learning: "en",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const { session, inviteToken } = await json<{
       session: { inviteCode: string };
@@ -136,6 +141,7 @@ describe("POST /api/couple", () => {
       inviteCode: session.inviteCode,
       inviteToken,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     const joined = await json<{
       session: { members: { role: string; speaks: string; learning: string }[] };
@@ -152,8 +158,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "zh-CN",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const { inviteToken } = await json<{ inviteToken: string }>(created);
     const verified = verifyInviteToken(inviteToken);
@@ -166,8 +172,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "es",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const { session } = await json<{ session: { inviteCode: string } }>(created);
 
@@ -175,6 +181,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: session.inviteCode.toLowerCase(),
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinRes.status).toBe(200);
   });
@@ -184,6 +191,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: "ABC",
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(res.status).toBe(400);
     const data = await json<{ error: string }>(res);
@@ -195,18 +203,39 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: "ZZZZZZ",
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(res.status).toBe(404);
   });
 
-  it("join rejects third member when couple is full", async () => {
+  it("join rejects wrong partner email before partner joins", async () => {
     const created = await coupleRequest({
       action: "create",
       name: "Alex",
       speaks: "en",
       learning: "es",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const { session } = await json<{ session: { inviteCode: string } }>(created);
+
+    const joinRes = await coupleRequest({
+      action: "join",
+      inviteCode: session.inviteCode,
+      name: "Sam",
+      email: "wrong@example.com",
+    });
+    expect(joinRes.status).toBe(403);
+  });
+
+  it("signs in existing partner with same code after couple is linked", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "es",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const { session } = await json<{ session: { inviteCode: string } }>(created);
 
@@ -214,17 +243,88 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: session.inviteCode,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(firstJoin.status).toBe(200);
+    const firstData = await json<{ memberId: string }>(firstJoin);
 
-    const secondJoin = await coupleRequest({
+    const signIn = await coupleRequest({
       action: "join",
       inviteCode: session.inviteCode,
-      name: "Extra",
+      name: "Sam",
+      email: PARTNER_EMAIL,
     });
-    expect(secondJoin.status).toBe(409);
-    const secondData = await json<{ error: string; linked?: boolean }>(secondJoin);
-    expect(secondData.error).toMatch(/already linked/i);
+    expect(signIn.status).toBe(200);
+    const signInData = await json<{
+      memberId: string;
+      signedIn?: boolean;
+    }>(signIn);
+    expect(signInData.signedIn).toBe(true);
+    expect(signInData.memberId).toBe(firstData.memberId);
+  });
+
+  it("signs in starter with same code after couple is linked", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "es",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const createdData = await json<{
+      session: { inviteCode: string };
+      memberId: string;
+    }>(created);
+
+    await coupleRequest({
+      action: "join",
+      inviteCode: createdData.session.inviteCode,
+      name: "Sam",
+      email: PARTNER_EMAIL,
+    });
+
+    const signIn = await coupleRequest({
+      action: "join",
+      inviteCode: createdData.session.inviteCode,
+      name: "Alex",
+      email: STARTER_EMAIL,
+    });
+    expect(signIn.status).toBe(200);
+    const signInData = await json<{ memberId: string; signedIn?: boolean }>(
+      signIn,
+    );
+    expect(signInData.signedIn).toBe(true);
+    expect(signInData.memberId).toBe(createdData.memberId);
+  });
+
+  it("rejects sign-in when name does not match email", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "es",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const { session } = await json<{ session: { inviteCode: string } }>(created);
+
+    await coupleRequest({
+      action: "join",
+      inviteCode: session.inviteCode,
+      name: "Sam",
+      email: PARTNER_EMAIL,
+    });
+
+    const signIn = await coupleRequest({
+      action: "join",
+      inviteCode: session.inviteCode,
+      name: "Wrong Name",
+      email: PARTNER_EMAIL,
+    });
+    expect(signIn.status).toBe(403);
+    const data = await json<{ error: string }>(signIn);
+    expect(data.error).toMatch(/name/i);
   });
 
   it("partner shares coupleId with starter after code-only join", async () => {
@@ -244,6 +344,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: createdData.session.inviteCode,
       name: "Partner",
+      email: "partner@example.com",
     });
     const joined = await json<{
       session: {
@@ -265,8 +366,8 @@ describe("POST /api/couple", () => {
       name: "Alex",
       speaks: "en",
       learning: "es",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const createdData = await json<{
       session: { inviteCode: string; coupleId: string };
@@ -286,6 +387,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: oldCode,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinOld.status).toBe(404);
 
@@ -293,8 +395,78 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: refreshed.inviteCode,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinNew.status).toBe(200);
+  });
+
+  it("updateLanguages changes teaching language and mirrors partner's learning", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "zh-CN",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const createdData = await json<{
+      session: { inviteCode: string; coupleId: string };
+      memberId: string;
+    }>(created);
+
+    await coupleRequest({
+      action: "join",
+      inviteCode: createdData.session.inviteCode,
+      name: "Sam",
+      email: PARTNER_EMAIL,
+    });
+
+    const res = await coupleRequest({
+      action: "updateLanguages",
+      coupleId: createdData.session.coupleId,
+      memberId: createdData.memberId,
+      speaks: "ru",
+    });
+    expect(res.status).toBe(200);
+    const { session } = await json<{
+      session: { members: { role: string; speaks: string; learning: string }[] };
+    }>(res);
+
+    const starter = session.members.find((m) => m.role === "starter");
+    const partner = session.members.find((m) => m.role === "partner");
+    expect(starter?.speaks).toBe("ru");
+    expect(starter?.learning).toBe("zh-CN");
+    expect(partner?.learning).toBe("ru");
+    expect(partner?.speaks).toBe("zh-CN");
+
+    // Persisted — a fresh GET-by-invite sees the new languages too.
+    const stored = await getCoupleByInvite(createdData.session.inviteCode);
+    expect(stored?.members.find((m) => m.role === "partner")?.learning).toBe("ru");
+  });
+
+  it("updateLanguages rejects teaching the language you're learning", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "zh-CN",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const createdData = await json<{
+      session: { coupleId: string };
+      memberId: string;
+    }>(created);
+
+    const res = await coupleRequest({
+      action: "updateLanguages",
+      coupleId: createdData.session.coupleId,
+      memberId: createdData.memberId,
+      speaks: "zh-CN",
+    });
+    expect(res.status).toBe(400);
+    const data = await json<{ error: string }>(res);
+    expect(data.error).toMatch(/learning/i);
   });
 
   it("returns expired when invite code tombstone exists", async () => {
@@ -303,6 +475,7 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: "USED99",
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(res.status).toBe(410);
     const data = await json<{ error: string; expired?: boolean }>(res);
@@ -310,14 +483,14 @@ describe("POST /api/couple", () => {
     expect(data.expired).toBe(true);
   });
 
-  it("invite code stops working after partner joins", async () => {
+  it("invite code still works after partner joins", async () => {
     const created = await coupleRequest({
       action: "create",
       name: "Alex",
       speaks: "en",
       learning: "es",
-      starterEmail: "alex@example.com",
-      partnerEmail: "sam@example.com",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
     });
     const { session } = await json<{ session: { inviteCode: string } }>(created);
 
@@ -325,17 +498,21 @@ describe("POST /api/couple", () => {
       action: "join",
       inviteCode: session.inviteCode,
       name: "Sam",
+      email: PARTNER_EMAIL,
     });
     expect(joinRes.status).toBe(200);
+
+    const stored = await getCoupleByInvite(session.inviteCode);
+    expect(stored?.members).toHaveLength(2);
 
     const reuse = await coupleRequest({
       action: "join",
       inviteCode: session.inviteCode,
-      name: "Extra",
+      name: "Alex",
+      email: STARTER_EMAIL,
     });
-    expect(reuse.status).toBe(409);
-    const reuseData = await json<{ error: string; linked?: boolean }>(reuse);
-    expect(reuseData.error).toMatch(/already linked/i);
-    expect(reuseData.linked).toBe(true);
+    expect(reuse.status).toBe(200);
+    const reuseData = await json<{ signedIn?: boolean }>(reuse);
+    expect(reuseData.signedIn).toBe(true);
   });
 });

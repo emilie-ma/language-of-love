@@ -8,6 +8,7 @@ export type CueTone = "tender" | "conversational" | "playful";
 import type { ConversationRole } from "./types";
 import { pickStaticConversationForScenario } from "./conversation-scripts";
 import { pickRandomScenario, scenarioById } from "./scenarios";
+import { senderPromptsFromTurns } from "./sender-prompts";
 
 export const CUE_TONES: readonly CueTone[] = [
   "tender",
@@ -457,15 +458,17 @@ export interface CueSuggestion {
   hint: string;
   tone?: CueTone;
   role?: ConversationRole;
+  /** What the partner practices saying back. */
+  partnerLine?: string;
+  /** Translation of partnerLine in the hint language. */
+  partnerLineHint?: string;
   promptContext?: string;
   /** Per-character toned pinyin for Mandarin cues. */
   ruby?: { char: string; py: string }[];
 }
 
-export function recordLineLabel(role: ConversationRole | undefined): string {
-  if (role === "teacher") return "Question";
-  if (role === "learner") return "Reply";
-  return "";
+export function recordLineLabel(_role: ConversationRole | undefined): string {
+  return "Your line";
 }
 
 /** @deprecated use recordLineLabel — kept for imports */
@@ -620,6 +623,10 @@ export function buildConversationBatchPrompt(opts: {
   scenarioHint: string;
   scenarioLabel: string;
   chineseVariant?: "simplified" | "traditional";
+  /** Extra constraints from entry-based progression. */
+  entryModifier?: string;
+  /** Phrase keys already used in prior lessons — must not appear again. */
+  usedPhraseKeys?: string[];
 }): string {
   const {
     cueLang,
@@ -629,6 +636,8 @@ export function buildConversationBatchPrompt(opts: {
     scenarioHint,
     scenarioLabel,
     chineseVariant,
+    entryModifier,
+    usedPhraseKeys,
   } = opts;
   const chineseRule =
     chineseVariant === "traditional"
@@ -640,30 +649,35 @@ export function buildConversationBatchPrompt(opts: {
     ? `- Hint: empty string for each item — same language as cue.`
     : `- Hint language: ${hintLang} (short translation, 8-14 words each).`;
 
-  return `Generate exactly ${count} lines for ONE short situational conversation between two people.
+  const avoidBlock =
+    usedPhraseKeys && usedPhraseKeys.length > 0
+      ? `\nAVOID — these phrase openings were already used in previous lessons (do NOT repeat them or anything with the same meaning):\n${usedPhraseKeys.map((k) => `  • "${k}"`).join("\n")}\n`
+      : "";
+
+  return `Generate exactly ${count} SENDER prompts for a progressive partner conversation script.
 
 Scenario: ${scenarioLabel} — ${scenarioHint}
+${entryModifier ? `\n${entryModifier}\n` : ""}${avoidBlock}
+The person RECORDING teaches their partner by saying 4 lines in ${cueLang}. Their partner will practice responding separately — the recorder does NOT say the partner's lines.
 
-This is a language lesson. The TEACHER (person recording) teaches their partner a useful real-world conversation — NOT romantic couple talk.
+Script shape (example):
+1. cue: "Hi, how are you?" → partnerLine: "I'm good, how are you?"
+2. cue: "I'm good too. What are you doing?" → partnerLine: "Just relaxing at home."
+3. cue: "That sounds nice." → partnerLine: "What about you?"
+4. cue: "I'm about to make dinner." → partnerLine: "What are you making?"
 
-Turn order MUST alternate:
-1. teacher — asks a practical question or makes a request (in ${cueLang})
-2. learner — answers naturally (in ${cueLang})
-3. teacher — follow-up question (in ${cueLang})
-4. learner — answers again (in ${cueLang})
-
-Example theme (vacation): "Excuse me, how do I get to the hotel?" → "Go straight, then turn left…" → "How far is it?" → "About ten minutes on foot."
+Each new cue is the sender's NEXT line in the conversation — NOT an answer to their own previous line. The partner's imagined reply happens off-camera between cues.
 
 Constraints:
-- Every "cue" MUST be in ${cueLang} — natural spoken language, 6-18 words.
-${hintInstruction}
-- role MUST be "teacher" or "learner" alternating.
-- Practical, polite, real-world — directions, ordering, shopping, travel, hotel, transport.
-- NO romantic lines, NO "I love you", NO mushy couple chat.
-- Lines must connect logically — each answer responds to the previous question.
+- "cue" MUST be in ${cueLang} — natural spoken language, 2–14 words for basics / 6–18 for situational.
+- "partnerLine" MUST be in ${cueLang} — a natural reply the partner would say to that cue.
+${sameLang ? "" : `- "partnerLineHint" MUST be in ${hintLang} — brief meaning of partnerLine (3-8 words).\n`}${hintInstruction.replace(/each item/g, "each cue")}
+- Progressive, logical small talk — not four unrelated greetings.
+- NO romantic mush. Practical everyday partner chat.
+- Do NOT alternate roles in separate array items — each object has BOTH cue and partnerLine.
 ${chineseRule ? `${chineseRule}\n` : ""}
 Return ONLY a JSON array of ${count} objects:
-[{ "cue": string, "hint": string, "role": "teacher"|"learner" }, ...]`;
+[{ "cue": string, "hint": string, "partnerLine": string${sameLang ? "" : ', "partnerLineHint": string'} }, ...]`;
 }
 
 export function pickStaticConversationBatch(
@@ -678,11 +692,15 @@ export function pickStaticConversationBatch(
     speakerNative,
     chineseVariant,
   );
-  return turns.map((t) => ({
+  // Collapse alternating teacher/learner turns so each teacher cue gets the
+  // learner's response as partnerLine (what the receiver practices saying back).
+  const senderTurns = senderPromptsFromTurns(turns);
+  return senderTurns.map((t) => ({
     cue: t.cue,
     hint: t.hint,
-    role: t.role,
-    promptContext: t.promptContext,
+    role: "teacher" as const,
+    partnerLine: t.partnerLine,
+    partnerLineHint: t.partnerLineHint,
     tone: "conversational" as CueTone,
   }));
 }

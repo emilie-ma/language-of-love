@@ -48,7 +48,10 @@ function traditionalToSimplified(text: string): string {
   if (!t2sConverter) {
     t2sConverter = OpenCCReverse.Converter({ from: "tw", to: "cn" });
   }
-  return t2sConverter(text);
+  // OpenCC tw→cn reads a bare 么 as traditional 幺 (yāo) and "simplifies" it
+  // to 幺, mangling already-simplified text like 什么/怎么样. In this app 么
+  // is always the particle, so map it back.
+  return t2sConverter(text).replaceAll("幺", "么");
 }
 
 /**

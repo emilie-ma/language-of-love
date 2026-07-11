@@ -28,13 +28,13 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         await runConfigure(forceReset: true)
     }
 
+    /// Stop the capture session. The caller is responsible for clearing `isReady` on the
+    /// main actor *before* calling this, to prevent the async dispatch from racing with
+    /// a concurrent `resumeSession()` that might have already set `isReady = true`.
     func pauseSession() {
         sessionQueue.async { [weak self] in
             guard let self, self.session.isRunning else { return }
             self.session.stopRunning()
-            DispatchQueue.main.async {
-                self.isReady = false
-            }
         }
     }
 
@@ -172,11 +172,14 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         var attempts: [(AVCaptureSession.Preset, Bool)] = []
         if preferAudio {
             attempts.append(contentsOf: [
+                (.hd1280x720, true),
+                (.hd1920x1080, true),
                 (.vga640x480, true),
                 (.medium, true),
             ])
         }
         attempts.append(contentsOf: [
+            (.hd1280x720, false),
             (.vga640x480, false),
             (.medium, false),
         ])
@@ -238,13 +241,43 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         }
 
         session.addOutput(movieOutput)
-        if let connection = movieOutput.connection(with: .video),
-           connection.isVideoMirroringSupported {
-            connection.automaticallyAdjustsVideoMirroring = false
-            connection.isVideoMirrored = true
+
+        // Apply noise reduction and low-light boost when supported.
+        if let device = session.inputs
+            .compactMap({ $0 as? AVCaptureDeviceInput })
+            .first(where: { $0.device.position == .front })?.device {
+            do {
+                try device.lockForConfiguration()
+                if device.isLowLightBoostSupported {
+                    device.automaticallyEnablesLowLightBoostWhenAvailable = true
+                }
+                device.unlockForConfiguration()
+            } catch {
+                // non-critical
+            }
         }
 
         session.commitConfiguration()
+
+        // Configure the movie output connection AFTER commit — connections are
+        // fully populated only once the session configuration is committed.
+        if let connection = movieOutput.connection(with: .video) {
+            if connection.isVideoMirroringSupported {
+                connection.automaticallyAdjustsVideoMirroring = false
+                connection.isVideoMirrored = true
+            }
+            // Bake portrait rotation into the file so playback matches the preview.
+            if #available(iOS 17.0, *) {
+                if connection.isVideoRotationAngleSupported(90) {
+                    connection.videoRotationAngle = 90
+                }
+            } else {
+                if connection.isVideoOrientationSupported {
+                    connection.videoOrientation = .portrait
+                }
+            }
+        }
+
         return true
     }
 
@@ -380,11 +413,22 @@ final class CameraPreviewController: UIViewController {
     private var previewLayer: AVCaptureVideoPreviewLayer?
 
     func attach(session: AVCaptureSession) {
-        if previewLayer?.session === session { return }
+        if let existing = previewLayer, existing.session === session {
+            existing.frame = view.bounds
+            if let connection = existing.connection, connection.isEnabled == false {
+                connection.isEnabled = true
+            }
+            return
+        }
 
         previewLayer?.removeFromSuperlayer()
         let layer = AVCaptureVideoPreviewLayer(session: session)
         layer.videoGravity = .resizeAspectFill
+        if #available(iOS 17.0, *) {
+            layer.connection?.videoRotationAngle = 90
+        } else if let connection = layer.connection {
+            connection.videoOrientation = .portrait
+        }
         view.layer.insertSublayer(layer, at: 0)
         previewLayer = layer
         layer.frame = view.bounds

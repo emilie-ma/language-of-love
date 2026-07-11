@@ -6,11 +6,18 @@ import {
   type CueSuggestion,
   buildConversationBatchPrompt,
   phraseKey,
-  pickScenarioForDice,
   pickStaticConversationBatch,
 } from "@/lib/prompts";
+import {
+  entryPromptModifier,
+  isBasicEntry,
+  scenarioForEntry,
+} from "@/lib/entry-progression";
 import { pickRandomScenario, scenarioById } from "@/lib/scenarios";
 import { rubyPairsForText } from "@/lib/pinyin-ruby";
+import {
+  senderPromptsFromTurns,
+} from "@/lib/sender-prompts";
 import type { ConversationRole } from "@/lib/types";
 
 interface Body {
@@ -22,12 +29,18 @@ interface Body {
   scenarioId?: string;
   /** When true with no scenarioId, pick a new random scenario (dice). */
   shuffleScenario?: boolean;
+  /** 1-based lesson entry for this couple — drives phrase difficulty. */
+  entryNumber?: number;
+  /** phraseKey() values of cues already used in prior lessons — never repeat. */
+  usedPhraseKeys?: string[];
 }
 
 interface RawTurn {
   cue: string;
   hint: string;
   role?: ConversationRole;
+  partnerLine?: string;
+  partnerLineHint?: string;
 }
 
 function normalizeConversationBatch(
@@ -39,31 +52,18 @@ function normalizeConversationBatch(
   count: number,
 ): CueSuggestion[] {
   const variant = chineseVariant ?? "simplified";
-  const roles: ConversationRole[] = ["teacher", "learner", "teacher", "learner"];
-  let teacherContext = "";
-  const out: CueSuggestion[] = [];
+  const prompts = senderPromptsFromTurns(raw);
 
-  for (let i = 0; i < Math.min(raw.length, count); i++) {
-    const item = raw[i];
-    if (!item?.cue) continue;
-    const role = item.role ?? roles[i] ?? "teacher";
-    const cue = applyHanziForLang(item.cue, partnerLearning, variant);
-    const hint = sameLang
+  return prompts.slice(0, count).map((p) => ({
+    cue: applyHanziForLang(p.cue, partnerLearning, variant),
+    hint: sameLang
       ? ""
-      : applyHanziForLang(item.hint ?? "", speakerNative, variant);
-
-    out.push({
-      cue,
-      hint,
-      role,
-      promptContext: role === "learner" ? teacherContext : undefined,
-      tone: "conversational",
-    });
-
-    if (role === "teacher") teacherContext = cue;
-  }
-
-  return out;
+      : applyHanziForLang(p.hint, speakerNative, variant),
+    role: "teacher" as const,
+    partnerLine: applyHanziForLang(p.partnerLine, partnerLearning, variant),
+    partnerLineHint: sameLang ? undefined : (p.partnerLineHint?.trim() || undefined),
+    tone: "conversational" as const,
+  }));
 }
 
 function attachRubyToCues(
@@ -86,6 +86,8 @@ async function fetchConversationBatch(
   count: number,
   scenarioId: string,
   chineseVariant?: "simplified" | "traditional",
+  entryNumber?: number,
+  usedPhraseKeys?: string[],
 ): Promise<CueSuggestion[]> {
   const scenario = scenarioById(scenarioId) ?? pickRandomScenario();
   const cueLang = langName(partnerLearning);
@@ -102,6 +104,8 @@ async function fetchConversationBatch(
     scenarioHint: scenario.promptHint,
     scenarioLabel: scenario.label,
     chineseVariant,
+    entryModifier: entryNumber ? entryPromptModifier(entryNumber) : undefined,
+    usedPhraseKeys: usedPhraseKeys?.length ? usedPhraseKeys : undefined,
   });
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -151,17 +155,29 @@ export async function POST(request: Request) {
     ? normalizeChineseVariant(body.chineseVariant)
     : undefined;
 
+  const entryNumber = Math.max(1, body.entryNumber ?? 1);
+  const usedPhraseKeys = Array.isArray(body.usedPhraseKeys)
+    ? (body.usedPhraseKeys as string[]).filter((k) => typeof k === "string" && k.trim())
+    : [];
+  const usedKeySet = new Set(usedPhraseKeys);
+
   let scenarioId = body.scenarioId?.trim();
   if (!scenarioId || body.shuffleScenario) {
-    scenarioId = pickScenarioForDice(body.shuffleScenario ? scenarioId : undefined);
+    scenarioId = scenarioForEntry(
+      entryNumber,
+      body.shuffleScenario,
+      body.shuffleScenario ? scenarioId : undefined,
+    );
   }
   const scenario = scenarioById(scenarioId) ?? pickRandomScenario();
 
   let cues: CueSuggestion[] = [];
   let source: "ai" | "static" = "static";
 
+  const useStaticOnly = isBasicEntry(entryNumber) && !body.shuffleScenario;
+
   try {
-    if (apiKey) {
+    if (apiKey && !useStaticOnly) {
       const aiCues = await fetchConversationBatch(
         apiKey,
         partnerLearning,
@@ -169,9 +185,15 @@ export async function POST(request: Request) {
         count,
         scenario.id,
         chineseVariant,
+        entryNumber,
+        usedPhraseKeys.length ? usedPhraseKeys : undefined,
       );
-      if (aiCues.length >= count) {
-        cues = aiCues;
+      // Remove any AI-generated cue that collides with a previously used phrase key.
+      const filtered = usedKeySet.size
+        ? aiCues.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
+        : aiCues;
+      if (filtered.length >= count) {
+        cues = filtered;
         source = "ai";
       } else {
         throw new Error("incomplete batch");
@@ -180,16 +202,20 @@ export async function POST(request: Request) {
       throw new Error("no key");
     }
   } catch {
-    cues = pickStaticConversationBatch(
+    // Static fallback — skip any phrases that were used in prior lessons.
+    const staticAll = pickStaticConversationBatch(
       scenario.id,
       partnerLearning,
       speakerNative,
       chineseVariant,
     );
+    cues = usedKeySet.size
+      ? staticAll.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
+      : staticAll;
     source = "static";
   }
 
-  // Ensure exactly 4 turns with valid roles.
+  // Top up to exactly `count` turns without repeating used or already-selected keys.
   if (cues.length < count) {
     const staticFill = pickStaticConversationBatch(
       scenario.id,
@@ -197,7 +223,7 @@ export async function POST(request: Request) {
       speakerNative,
       chineseVariant,
     );
-    const seen = new Set(cues.map((c) => phraseKey(c.cue)));
+    const seen = new Set([...usedKeySet, ...cues.map((c) => phraseKey(c.cue))]);
     for (const turn of staticFill) {
       if (cues.length >= count) break;
       const key = phraseKey(turn.cue);
@@ -216,5 +242,7 @@ export async function POST(request: Request) {
     source,
     scenarioId: scenario.id,
     scenarioLabel: scenario.label,
+    entryNumber,
+    entryTier: isBasicEntry(entryNumber) ? "basics" : "standard",
   });
 }

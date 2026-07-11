@@ -27,11 +27,13 @@ import {
   ChevronLeft,
   Copy,
   Dices,
+  Lock,
   Play,
   RefreshCw,
   UserRound,
   X,
 } from "../components/AppIcons";
+import AppShell from "../components/AppShell";
 import ProfileSheet from "../components/ProfileSheet";
 import {
   type RecordedPayload,
@@ -41,12 +43,19 @@ import {
 import { useRecordButton } from "@/lib/use-record-button";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
 import {
+  getCachedLessons,
   getMember,
   getPartner,
   getDefaultSpokenLang,
   getRecordSpokenLang,
+  getStoredCouple,
+  incrementSentLessonCount,
   mergeLessons,
+  reconcileSentLessonCount,
+  sentLessonCount,
+  usedCueKeys,
 } from "@/lib/couple-client";
+import { nextEntryNumber } from "@/lib/entry-progression";
 import { useCouple } from "@/lib/hooks";
 import { TOPICS, type TopicId } from "@/lib/topics";
 import {
@@ -58,6 +67,7 @@ import {
 import {
   chineseVariantFromLang,
   langName,
+  normalizeLangCode,
 } from "@/lib/languages";
 import { isCjkChar } from "@/lib/pinyin-ruby";
 import {
@@ -86,7 +96,7 @@ function RecordContent() {
     requestedTopic && TOPICS.some((t) => t.id === requestedTopic)
       ? (requestedTopic as TopicId)
       : "freeform";
-  const { state } = useCouple();
+  const { state, refresh } = useCouple();
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
 
@@ -117,6 +127,7 @@ function RecordContent() {
     liveTranscript,
     toast,
     targetSegments,
+    maxSegmentSeconds,
     maxTotalSeconds,
     requestCamera,
     startSegment,
@@ -148,7 +159,18 @@ function RecordContent() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewIdx, setReviewIdx] = useState(0);
 
+  const playbackRef = useRef<HTMLVideoElement>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+
+  useEffect(() => {
+    const el = playbackRef.current;
+    if (!pendingSegment || !el) return;
+    el.src = pendingSegment.url;
+    el.load();
+    void el.play().catch(() => {
+      // Safari may block autoplay with sound until user taps Keep/Redo — still show first frame.
+    });
+  }, [pendingSegment]);
 
   const chineseVariant =
     chineseVariantFromLang(effectiveSpoken) ?? getChineseVariant();
@@ -188,6 +210,41 @@ function RecordContent() {
   );
   const phraseIndex = phraseQueueIndex(segments.length);
 
+  const entryNumber = useMemo(() => {
+    if (!state || !me) return 1;
+    const spoken = normalizeLangCode(effectiveSpoken);
+    const prior = sentLessonCount(
+      state.session.coupleId,
+      state.memberId,
+      spoken,
+    );
+    return nextEntryNumber(prior);
+  }, [state, me, effectiveSpoken]);
+
+  const lessonNumber = entryNumber;
+
+  const handleProfileSaved = useCallback(async () => {
+    refresh();
+    const next = getStoredCouple();
+    if (next) setSpokenLang(getRecordSpokenLang(next));
+    await resetSegments();
+    setPhraseQueue([]);
+    setSeedCue(null);
+    setScenarioId("");
+    setScenarioLabel("");
+    setCuesError(null);
+  }, [refresh, resetSegments]);
+
+  useEffect(() => {
+    if (!state || !me) return;
+    reconcileSentLessonCount(
+      state.session.coupleId,
+      state.memberId,
+      effectiveSpoken,
+      getCachedLessons(state.session.coupleId),
+    );
+  }, [state, me, effectiveSpoken]);
+
   const loadConversation = useCallback(
     async (opts?: { scenarioId?: string; shuffleScenario?: boolean }) => {
       if (!me) return;
@@ -201,6 +258,14 @@ function RecordContent() {
             partnerLearning: effectiveSpoken,
             speakerNative: hintLanguage,
             count: LESSON_PHRASE_COUNT,
+            entryNumber,
+            usedPhraseKeys: state
+              ? usedCueKeys(
+                  state.session.coupleId,
+                  state.memberId,
+                  effectiveSpoken,
+                )
+              : [],
             scenarioId: opts?.scenarioId ?? scenarioId,
             shuffleScenario: opts?.shuffleScenario ?? false,
             ...(isChineseLang(effectiveSpoken) ? { chineseVariant } : {}),
@@ -224,7 +289,7 @@ function RecordContent() {
         setQueueLoading(false);
       }
     },
-    [me, effectiveSpoken, hintLanguage, chineseVariant, scenarioId],
+    [me, effectiveSpoken, hintLanguage, chineseVariant, scenarioId, entryNumber, state],
   );
 
   const shuffleScenario = useCallback(async () => {
@@ -402,14 +467,12 @@ function RecordContent() {
     if (pendingSegment) {
       bars.push({ fill: 0.9, isPending: true });
     } else if (recording) {
-      const perSegMs =
-        (maxTotalSeconds * 1000) / Math.max(1, LESSON_PHRASE_COUNT);
-      const fill = Math.min(1, (seconds * 1000) / perSegMs);
+      const fill = Math.min(1, seconds / Math.max(1, maxSegmentSeconds));
       bars.push({ fill, isLive: true });
     }
     while (bars.length < LESSON_PHRASE_COUNT) bars.push({ fill: 0 });
     return bars.slice(0, LESSON_PHRASE_COUNT);
-  }, [segments, pendingSegment, recording, seconds, maxTotalSeconds]);
+  }, [segments, pendingSegment, recording, seconds, maxSegmentSeconds]);
 
   const onSend = async () => {
     if (!state || !me) return;
@@ -454,10 +517,11 @@ function RecordContent() {
           scenarioId,
           scenarioLabel,
           conversationTurns: phraseQueue.map((p) => ({
-            role: p.role ?? "teacher",
+            role: "teacher" as const,
             cue: p.cue,
             hint: p.hint ?? "",
-            promptContext: p.promptContext,
+            partnerLine: p.partnerLine ?? "",
+            partnerLineHint: p.partnerLineHint,
           })),
           createdBy: me.name,
           authorMemberId: me.id,
@@ -473,6 +537,17 @@ function RecordContent() {
       }>(res);
       if (!ok) throw new Error(apiErrorMessage(data, "Failed to save lesson"));
       mergeLessons(state.session.coupleId, [data.lesson]);
+      incrementSentLessonCount(
+        state.session.coupleId,
+        state.memberId,
+        effectiveSpoken,
+      );
+      reconcileSentLessonCount(
+        state.session.coupleId,
+        state.memberId,
+        effectiveSpoken,
+        getCachedLessons(state.session.coupleId),
+      );
       router.push(
         `/lessons?sent=1&partner=${encodeURIComponent(partner?.name ?? "your partner")}`,
       );
@@ -493,15 +568,7 @@ function RecordContent() {
 
   const ringCircumference = 2 * Math.PI * 36;
   const segmentProgress = recording
-    ? Math.min(
-        1,
-        (seconds * 1000) /
-          Math.max(
-            1,
-            (maxTotalSeconds * 1000) -
-              segments.reduce((acc, s) => acc + s.durationMs, 0),
-          ),
-      )
+    ? Math.min(1, seconds / Math.max(1, maxSegmentSeconds))
     : 0;
   const ringOffset = ringCircumference * (1 - segmentProgress);
 
@@ -540,18 +607,29 @@ function RecordContent() {
 
   const isLocked = recordBtn.mode === "locked";
   const segmentCap = segments.length >= targetSegments;
-  const timeLeft = Math.max(0, maxTotalSeconds - totalSeconds);
+  const phraseTimeLeft = Math.max(0, maxSegmentSeconds - seconds);
 
   return (
     <div className="cam-page">
       <div className="cam-phone-frame">
       <video
         ref={attachVideo}
-        className="cam-video"
+        className={`cam-video ${pendingSegment ? "cam-video-hidden" : ""}`}
         playsInline
         muted
         autoPlay
       />
+
+      {pendingSegment ? (
+        <video
+          ref={playbackRef}
+          key={pendingSegment.id}
+          className="cam-video cam-video-playback"
+          playsInline
+          autoPlay
+          loop
+        />
+      ) : null}
 
       <div className="cam-top">
         {segments.length === 0 ? (
@@ -581,7 +659,7 @@ function RecordContent() {
         </button>
       </div>
 
-      {!partner && !denied && (
+      {inviteCode && !partner && !denied && (
         <div className="invite-chip cam-invite-chip" aria-label="Invite code">
           <code>{inviteCode}</code>
           <button
@@ -676,20 +754,26 @@ function RecordContent() {
       {/* Bottom dock */}
       {!denied && !reviewOpen && (
         <div className="cam-bottom-min">
-          {!recording && !pendingSegment && (
+          {!pendingSegment && (
             <div className="cam-cue-bare">
               {cueLoading ? (
                 <div className="cam-cue-bare-loading cam-cue-shimmer">
                   Loading conversation…
                 </div>
               ) : rawDisplayCue ? (
-                <div className="cam-cue-bare-stack" key={cueFadeKey}>
+                <div
+                  className={`cam-cue-bare-stack ${recording ? "cam-cue-bare-stack-recording" : ""}`}
+                  key={cueFadeKey}
+                >
                   <div className="cam-cue-meta-row">
+                    <span className="cam-lesson-chip">Lesson {lessonNumber}</span>
                     {scenarioLabel && (
                       <span className="cam-scenario-chip">{scenarioLabel}</span>
                     )}
                     <span className="cam-phrase-counter">
-                      Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
+                      {recording
+                        ? `${phraseTimeLeft}s · Phrase ${phraseNumber} of ${LESSON_PHRASE_COUNT}`
+                        : `Phrase ${phraseNumber} of ${LESSON_PHRASE_COUNT}`}
                     </span>
                   </div>
                   <div className="cam-cue-main-row">
@@ -704,7 +788,7 @@ function RecordContent() {
                         pairs={queueCue?.ruby}
                       />
                     </div>
-                    {showDice && (
+                    {!recording && showDice && (
                       <button
                         type="button"
                         className="cam-cue-dice-btn"
@@ -722,12 +806,6 @@ function RecordContent() {
                 </div>
               ) : null}
               {cuesError && <div className="cam-cue-error">{cuesError}</div>}
-            </div>
-          )}
-
-          {recording && (
-            <div className="cam-time-pill">
-              {timeLeft}s · Phrase {phraseNumber} of {LESSON_PHRASE_COUNT}
             </div>
           )}
 
@@ -795,51 +873,69 @@ function RecordContent() {
                   cx="40"
                   cy="40"
                   r="36"
-                  className="ring-fg"
+                  className="ring-fg recording-ring"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
                 />
               </svg>
-              <span className="cam-locked-square" aria-hidden />
+              <span className="cam-locked-square recording-square" aria-hidden />
             </button>
           ) : pendingSegment ? null : (
-            <button
-              type="button"
-              className={`cam-record-btn ${recording ? "recording" : ""} ${
-                recordBtn.mode === "held" ? "held" : ""
-              }`}
-              {...recordBtn.buttonHandlers}
-              style={{
-                transform: `translate(${recordBtn.dragOffset.x}px, ${recordBtn.dragOffset.y}px)${
-                  recordBtn.mode === "held" ? " scale(1.08)" : ""
-                }`,
-              }}
-              disabled={
-                (status !== "ready" && status !== "recording") || segmentCap
-              }
-              aria-label={recording ? "Stop recording" : "Start new segment"}
-            >
-              <svg viewBox="0 0 80 80" className="cam-record-ring">
-                <circle cx="40" cy="40" r="36" className="ring-bg" />
-                <circle
-                  cx="40"
-                  cy="40"
-                  r="36"
-                  className="ring-fg"
-                  strokeDasharray={ringCircumference}
-                  strokeDashoffset={ringOffset}
+            <div className="cam-record-wrap">
+              {recording && recordBtn.mode === "held" ? (
+                <div
+                  className="cam-lock-target"
+                  style={{
+                    opacity: Math.min(
+                      1,
+                      0.45 +
+                        Math.max(0, -recordBtn.dragOffset.x / 40) * 0.55,
+                    ),
+                    transform: `scale(${0.92 + Math.min(1, Math.max(0, -recordBtn.dragOffset.x / 40)) * 0.12})`,
+                  }}
+                  aria-hidden
+                >
+                  <AppIcon icon={Lock} size={22} className="app-icon-on-dark" />
+                </div>
+              ) : null}
+              <button
+                type="button"
+                className={`cam-record-btn ${recording ? "recording" : ""} ${
+                  recordBtn.mode === "held" ? "held" : ""
+                }`}
+                {...recordBtn.buttonHandlers}
+                style={{
+                  transform: `translate(${recordBtn.dragOffset.x}px, ${recordBtn.dragOffset.y}px)${
+                    recordBtn.mode === "held" ? " scale(1.08)" : ""
+                  }`,
+                }}
+                disabled={
+                  (status !== "ready" && status !== "recording") || segmentCap
+                }
+                aria-label={recording ? "Stop recording" : "Start new segment"}
+              >
+                <svg viewBox="0 0 80 80" className="cam-record-ring">
+                  <circle cx="40" cy="40" r="36" className="ring-bg" />
+                  <circle
+                    cx="40"
+                    cy="40"
+                    r="36"
+                    className={`ring-fg ${recording ? "recording-ring" : ""}`}
+                    strokeDasharray={ringCircumference}
+                    strokeDashoffset={ringOffset}
+                  />
+                </svg>
+                <span
+                  className={`cam-record-dot ${recording ? "stop recording-dot" : ""}`}
+                  aria-hidden
                 />
-              </svg>
-              <span
-                className={`cam-record-dot ${recording ? "stop" : ""}`}
-                aria-hidden
-              />
-            </button>
+              </button>
+            </div>
           )}
 
-          {recording && recordBtn.mode === "held" && (
-            <div className="cam-lock-hint">Drag to lock →</div>
-          )}
+          {recording && recordBtn.mode === "held" ? (
+            <div className="cam-lock-hint">Drag left to lock</div>
+          ) : null}
 
           {recording &&
             liveTranscript.length === 0 &&
@@ -960,10 +1056,6 @@ function RecordContent() {
         </div>
       )}
 
-      {profileOpen && state && (
-        <ProfileSheet state={state} onClose={() => setProfileOpen(false)} />
-      )}
-
       {/* Story-format review modal */}
       {reviewOpen && segments.length > 0 && (
         <SegmentReview
@@ -995,6 +1087,14 @@ function RecordContent() {
           notes={notes}
           setNotes={setNotes}
           languageName={langName(effectiveSpoken)}
+        />
+      )}
+
+      {profileOpen && state && (
+        <ProfileSheet
+          state={state}
+          onClose={() => setProfileOpen(false)}
+          onSaved={() => void handleProfileSaved()}
         />
       )}
       </div>
@@ -1248,15 +1348,17 @@ function SegmentReview({
 export default function RecordPage() {
   return (
     <CoupleGuard>
-      <Suspense
-        fallback={
-          <div className="cam-page cam-loading">
-            <p>Loading…</p>
-          </div>
-        }
-      >
-        <RecordContent />
-      </Suspense>
+      <AppShell>
+        <Suspense
+          fallback={
+            <div className="cam-page cam-loading">
+              <p>Loading…</p>
+            </div>
+          }
+        >
+          <RecordContent />
+        </Suspense>
+      </AppShell>
     </CoupleGuard>
   );
 }

@@ -362,13 +362,18 @@ export function phrasesFromConversationTurns(
     cue: string;
     role?: ConversationRole;
     promptContext?: string;
+    partnerLine?: string;
+    partnerLineHint?: string;
   }>,
 ): PhraseEntry[] {
   return turns.slice(0, 4).map((t) => ({
     text: t.cue,
     sourceCue: t.cue,
-    turnRole: t.role,
-    promptContext: t.promptContext,
+    turnRole: "teacher" as const,
+    partnerLine: t.partnerLine,
+    partnerLineHint: t.partnerLineHint,
+    translation: undefined,
+    promptContext: undefined,
   }));
 }
 

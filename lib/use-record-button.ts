@@ -61,7 +61,7 @@ interface GestureState {
   lockedThisGesture: boolean;
   /** True if a tap-toggle was already handled (so pointerup doesn't double-fire). */
   consumed: boolean;
-  /** Whether this gesture began with isRecording=true (drives tap-toggle). */
+  /** Whether this gesture began with isRecording=true (drives tap-to-stop). */
   startedRecording: boolean;
 }
 
@@ -82,6 +82,27 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
   });
   const gestureRef = useRef<GestureState | null>(null);
   const holdTimerRef = useRef<number | null>(null);
+  const isRecordingRef = useRef(isRecording);
+  const canStartRef = useRef(canStart);
+  const onStartRef = useRef(onStart);
+  const onStopRef = useRef(onStop);
+  const modeRef = useRef(mode);
+
+  useEffect(() => {
+    isRecordingRef.current = isRecording;
+  }, [isRecording]);
+  useEffect(() => {
+    canStartRef.current = canStart;
+  }, [canStart]);
+  useEffect(() => {
+    onStartRef.current = onStart;
+  }, [onStart]);
+  useEffect(() => {
+    onStopRef.current = onStop;
+  }, [onStop]);
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
 
   const clearHoldTimer = useCallback(() => {
     if (holdTimerRef.current != null) {
@@ -90,9 +111,7 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
     }
   }, []);
 
-  // Reset visual mode when the parent flips out of recording (e.g. 45s cap).
-  // This sync-with-external-state is the intended use of useEffect even though
-  // the rule prefers derived state — `mode` is independent of isRecording.
+  // Reset visual mode when the parent flips out of recording (e.g. segment cap).
   /* eslint-disable react-hooks/set-state-in-effect */
   useEffect(() => {
     if (!isRecording) {
@@ -106,9 +125,7 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>) => {
-      // If we're already in locked hands-free mode, taps on the chip do nothing
-      // — the dedicated locked-stop UI handles ending recording.
-      if (mode === "locked") return;
+      if (modeRef.current === "locked") return;
 
       try {
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -116,6 +133,7 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
         // Some browsers throw if the pointer is already captured — fine.
       }
 
+      const alreadyRecording = isRecordingRef.current;
       gestureRef.current = {
         pointerId: e.pointerId,
         startX: e.clientX,
@@ -124,27 +142,24 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
         hold: false,
         lockedThisGesture: false,
         consumed: false,
-        startedRecording: isRecording,
+        startedRecording: alreadyRecording,
       };
       setDragOffset({ x: 0, y: 0 });
       setMode("pending");
 
-      // After holdMs, become a "held" gesture and start recording.
+      // While recording, any press is a stop intent — skip the hold-to-start timer.
+      if (alreadyRecording) return;
+
       clearHoldTimer();
       holdTimerRef.current = window.setTimeout(() => {
         const g = gestureRef.current;
-        if (!g) return;
-        // Don't auto-start if we were already recording (tap-to-stop intent).
-        if (g.startedRecording) {
-          // Stay in pending; release will toggle (stop).
-          return;
-        }
+        if (!g || g.startedRecording) return;
         g.hold = true;
         setMode("held");
-        if (canStart) onStart();
+        if (canStartRef.current) onStartRef.current();
       }, holdMs);
     },
-    [mode, isRecording, canStart, onStart, clearHoldTimer, holdMs],
+    [clearHoldTimer, holdMs],
   );
 
   const onPointerMove = useCallback(
@@ -152,16 +167,12 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
       const g = gestureRef.current;
       if (!g || g.pointerId !== e.pointerId) return;
       const dx = e.clientX - g.startX;
-      const dy = e.clientY - g.startY;
-      setDragOffset({ x: dx, y: dy });
+      setDragOffset({ x: Math.min(0, dx), y: 0 });
 
-      // Once held and dragged past threshold, lock into hands-free mode.
-      if (g.hold && !g.lockedThisGesture) {
-        const dist = Math.hypot(dx, dy);
-        if (dist >= lockThresholdPx) {
-          g.lockedThisGesture = true;
-          setMode("locked");
-        }
+      if (g.hold && !g.lockedThisGesture && dx <= -lockThresholdPx) {
+        g.lockedThisGesture = true;
+        setMode("locked");
+        setDragOffset({ x: 0, y: 0 });
       }
     },
     [lockThresholdPx],
@@ -173,10 +184,7 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
       if (!g || g.pointerId !== e.pointerId) return;
       clearHoldTimer();
       const elapsed = performance.now() - g.startedAt;
-      const moved = Math.hypot(
-        e.clientX - g.startX,
-        e.clientY - g.startY,
-      );
+      const moved = Math.abs(e.clientX - g.startX);
 
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
@@ -184,42 +192,37 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
         // ignore
       }
 
-      // Reset visual offset
       setDragOffset({ x: 0, y: 0 });
 
-      // Locked mode: pointerup does NOT stop recording — user has to tap the
-      // floating stop indicator. Just clear the local mode state animation.
       if (g.lockedThisGesture) {
         gestureRef.current = null;
-        // mode stays "locked" until stopLocked() called
         return;
       }
 
-      // Held mode (released while still holding): stop recording.
+      // Held mode (press-and-hold to record): release stops.
       if (g.hold) {
-        if (isRecording) onStop();
+        if (isRecordingRef.current) onStopRef.current();
         gestureRef.current = null;
         setMode("idle");
         return;
       }
 
-      // Otherwise this was a quick tap (or aborted hold). Treat as toggle —
-      // unless the user dragged off the chip without holding long enough,
-      // which we ignore as a cancel.
+      // Already recording — any release stops (tap or long press).
+      if (g.startedRecording && isRecordingRef.current) {
+        onStopRef.current();
+        gestureRef.current = null;
+        setMode("idle");
+        return;
+      }
+
       const isQuickTap = elapsed < holdMs && moved < lockThresholdPx;
       if (isQuickTap && !g.consumed) {
-        if (g.startedRecording) {
-          // Tap to stop.
-          if (isRecording) onStop();
-        } else if (canStart) {
-          // Tap to start.
-          onStart();
-        }
+        if (canStartRef.current) onStartRef.current();
       }
       gestureRef.current = null;
       setMode("idle");
     },
-    [clearHoldTimer, isRecording, onStart, onStop, canStart, holdMs, lockThresholdPx],
+    [clearHoldTimer, holdMs, lockThresholdPx],
   );
 
   const onPointerUp = useCallback(
@@ -233,24 +236,31 @@ export function useRecordButton(opts: UseRecordButtonOptions): UseRecordButton {
       if (!g || g.pointerId !== e.pointerId) return;
       clearHoldTimer();
       setDragOffset({ x: 0, y: 0 });
-      // Cancel during a held but not locked gesture stops recording (safer).
-      if (g.hold && !g.lockedThisGesture && isRecording) onStop();
+      if (g.hold && !g.lockedThisGesture && isRecordingRef.current) {
+        onStopRef.current();
+      } else if (
+        g.startedRecording &&
+        !g.lockedThisGesture &&
+        isRecordingRef.current
+      ) {
+        onStopRef.current();
+      }
       gestureRef.current = null;
       if (!g.lockedThisGesture) setMode("idle");
     },
-    [clearHoldTimer, isRecording, onStop],
+    [clearHoldTimer],
   );
 
-  /** Swallow synthetic click so tap-toggle isn't double-fired by pointerup + click. */
+  /** Swallow synthetic click; stop is handled on pointerup. */
   const onClick = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
   }, []);
 
   const stopLocked = useCallback(() => {
-    if (isRecording) onStop();
+    if (isRecordingRef.current) onStopRef.current();
     setMode("idle");
     setDragOffset({ x: 0, y: 0 });
-  }, [isRecording, onStop]);
+  }, []);
 
   return {
     mode,

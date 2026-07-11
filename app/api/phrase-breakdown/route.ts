@@ -29,17 +29,21 @@ export async function POST(request: Request) {
 
   const apiKey = process.env.ANTHROPIC_API_KEY;
   const breakdowns: WordBreakdown[][] = [];
+  const phraseTranslations: (string | null)[] = [];
+  let anyFromAI = false;
 
   for (const phrase of phraseList) {
-    const words = await breakdownPhraseWords(
+    const result = await breakdownPhraseWords(
       phrase,
       spokenLang,
       learnerNative,
       variant,
       apiKey,
     );
+    if (result.fromAI) anyFromAI = true;
+    phraseTranslations.push(result.translation ?? null);
     breakdowns.push(
-      words.map((w) => ({
+      result.words.map((w) => ({
         ...w,
         hanzi: isChineseLang(spokenLang)
           ? applyHanziForLang(w.hanzi, spokenLang, variant)
@@ -50,6 +54,7 @@ export async function POST(request: Request) {
 
   return NextResponse.json({
     breakdowns,
-    source: apiKey ? "ai" : "static",
+    phraseTranslations,
+    source: anyFromAI ? "ai" : "static",
   });
 }

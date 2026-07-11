@@ -1,14 +1,22 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import AccuracyGauge from "./AccuracyGauge";
 import ChineseText from "./ChineseText";
-import PhraseBreakdownPhrase from "./PhraseBreakdownPhrase";
-import { isCloseEnough } from "@/lib/phrases";
-import {
-  drillStepLabel,
-  type PracticeDrill,
-} from "@/lib/lesson-practice";
+import PhraseBreakdownList from "./PhraseBreakdownList";
+import SegmentVideo from "./SegmentVideo";
+import SpeechButton from "./SpeechButton";
+import { staticTranslationForPhrase } from "@/lib/conversation-scripts";
+import { drillStepLabel, type PracticeDrill } from "@/lib/lesson-practice";
+import { usePracticeRecording } from "@/lib/use-practice-recording";
 import { segmentIndexForPhrase } from "@/lib/lesson-utils";
-import type { ChineseVariant, Lesson, LessonSegment } from "@/lib/types";
+import { pickSegmentForPhrase } from "@/lib/segment-video";
+import type {
+  ChineseVariant,
+  Lesson,
+  LessonSegment,
+  WordBreakdown,
+} from "@/lib/types";
 
 interface PartnerPracticeDrillProps {
   lesson: Lesson;
@@ -19,15 +27,12 @@ interface PartnerPracticeDrillProps {
   isChineseLesson: boolean;
   viewVariant: ChineseVariant;
   breakdownLoading: boolean;
-  activeWordIdx: number | null;
-  setActiveWordIdx: (n: number | null) => void;
   phraseTranslation: string | null;
+  responseBreakdown?: WordBreakdown[] | null;
+  responseTranslation?: string | null;
   translating: boolean;
-  answerInput: string;
-  setAnswerInput: (s: string) => void;
-  feedback: "correct" | "wrong" | null;
-  feedbackMsg: string;
-  onCheck: () => void;
+  hasRecording: boolean;
+  onRecordingSaved: (phraseIndex: number) => void;
   onContinue: () => void;
 }
 
@@ -40,15 +45,12 @@ export default function PartnerPracticeDrill({
   isChineseLesson,
   viewVariant,
   breakdownLoading,
-  activeWordIdx,
-  setActiveWordIdx,
   phraseTranslation,
+  responseBreakdown,
+  responseTranslation,
   translating,
-  answerInput,
-  setAnswerInput,
-  feedback,
-  feedbackMsg,
-  onCheck,
+  hasRecording,
+  onRecordingSaved,
   onContinue,
 }: PartnerPracticeDrillProps) {
   const phraseCount =
@@ -56,147 +58,257 @@ export default function PartnerPracticeDrill({
   const stepLabel = drillStepLabel(drill, phraseCount);
   const breakdown = drill.entry.breakdown;
   const hasBreakdown = Boolean(breakdown?.length);
-  const progress = ((step + (feedback === "correct" ? 1 : 0)) / drills.length) * 100;
+  const progress = ((step + 1) / drills.length) * 100;
 
   const clipIndex =
     drill.segmentIndex ??
     segmentIndexForPhrase(drill.phraseIndex, segments, phraseCount);
-  const clip =
-    clipIndex != null && segments ? segments[clipIndex] : segments?.[0];
+  const segment = pickSegmentForPhrase(
+    lesson,
+    segments,
+    drill.phraseIndex,
+    phraseCount,
+  );
 
-  const canCheck =
-    feedback !== "correct" &&
-    (drill.type === "learn" ||
-      drill.type === "repeat" ||
-      answerInput.trim().length > 0);
+  const recorder = usePracticeRecording({
+    expectedPhrase: drill.responsePhrase,
+    language: lesson.phraseLang ?? "en",
+  });
+  const [savedPreview, setSavedPreview] = useState<string | null>(null);
 
-  const handlePrimary = () => {
-    if (feedback === "correct") {
-      onContinue();
-      return;
+  useEffect(() => {
+    setSavedPreview(null);
+    recorder.discard();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drill.phraseIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (savedPreview) URL.revokeObjectURL(savedPreview);
+    };
+  }, [savedPreview]);
+
+  const handleKeep = () => {
+    const blob = recorder.keep();
+    if (blob) {
+      if (savedPreview) URL.revokeObjectURL(savedPreview);
+      setSavedPreview(URL.createObjectURL(blob));
+      onRecordingSaved(drill.phraseIndex);
+      // Auto-advance after a short beat — mirrors iOS PracticeView (~0.6s).
+      window.setTimeout(() => onContinue(), 600);
     }
-    onCheck();
   };
+
+  const canContinue = hasRecording || Boolean(savedPreview);
+
+  const responseDiffers =
+    drill.responsePhrase.trim().toLowerCase() !== drill.phrase.trim().toLowerCase();
+
+  // Whole-phrase translation of the response line — saved with the lesson
+  // cues, or recovered from the static scripts for older lessons.
+  const responseHint =
+    responseTranslation?.trim() ||
+    drill.entry.partnerLineHint?.trim() ||
+    staticTranslationForPhrase(drill.responsePhrase, lesson.glossLang ?? "en") ||
+    null;
+
+  const langCode = lesson.phraseLang ?? "en";
 
   return (
     <div className="partner-practice">
       <div className="partner-practice-progress">
-        <div className="partner-practice-progress-fill" style={{ width: `${progress}%` }} />
+        <div
+          className="partner-practice-progress-fill"
+          style={{ width: `${progress}%` }}
+        />
       </div>
 
       <p className="partner-practice-step">{stepLabel}</p>
 
-      {clip?.videoBase64 ? (
-        <video
-          key={`${step}-${drill.type}-${drill.phraseIndex}`}
+      {segment ? (
+        <SegmentVideo
+          lessonId={lesson.id}
+          segment={segment}
+          segmentIndex={clipIndex ?? drill.phraseIndex}
           className="partner-practice-video"
-          src={clip.videoBase64}
-          controls
-          playsInline
         />
       ) : null}
 
       <div className="partner-practice-phrase">
-        {drill.type === "respond" && drill.promptContext ? (
-          <>
-            <p className="partner-practice-context-label">They said:</p>
-            <p className="partner-practice-context">{drill.promptContext}</p>
-          </>
-        ) : null}
+        <div className="partner-practice-label-row">
+          <p className="partner-practice-context-label">Your partner said:</p>
+          <SpeechButton phrase={drill.phrase} langCode={langCode} />
+        </div>
 
         {breakdownLoading && !hasBreakdown ? (
-          <p className="partner-practice-loading">Loading word breakdown…</p>
-        ) : hasBreakdown && isChineseLesson ? (
-          <PhraseBreakdownPhrase
+          <p className="partner-practice-loading">Loading vocabulary…</p>
+        ) : hasBreakdown ? (
+          <PhraseBreakdownList
             phrase={drill.phrase}
             words={breakdown!}
+            isChinese={isChineseLesson}
             variant={viewVariant}
-            activeIndex={activeWordIdx}
-            onWordTap={(idx) =>
-              setActiveWordIdx(activeWordIdx === idx ? null : idx)
-            }
+            overallTranslation={phraseTranslation}
+            colorScheme="onLight"
           />
         ) : (
-          <div className="partner-practice-main-text">
-            <ChineseText
-              text={drill.phrase}
-              isChinese={isChineseLesson}
-              variant={viewVariant}
-              className="partner-phrase-size"
-            />
+          <div className="partner-practice-phrase-card">
+            <div className="partner-practice-main-text">
+              <ChineseText
+                text={drill.phrase}
+                isChinese={isChineseLesson}
+                variant={viewVariant}
+                className="partner-phrase-size"
+              />
+            </div>
+            {phraseTranslation ? (
+              <p className="partner-practice-meaning">{phraseTranslation}</p>
+            ) : translating ? (
+              <p className="partner-practice-loading">Loading meaning…</p>
+            ) : null}
           </div>
         )}
-
-        {drill.type === "learn" && phraseTranslation ? (
-          <p className="partner-practice-meaning">{phraseTranslation}</p>
-        ) : null}
-        {drill.type === "learn" && translating && !phraseTranslation ? (
-          <p className="partner-practice-loading">Loading meaning…</p>
-        ) : null}
       </div>
 
-      <div className="partner-practice-input">
-        {drill.type === "learn" ? (
-          <p className="partner-practice-hint">
-            Tap underlined words for meanings, then continue.
-          </p>
-        ) : null}
-        {drill.type === "repeat" ? (
-          <p className="partner-practice-hint">
-            Say it out loud like they did, then check.
-          </p>
-        ) : null}
-        {drill.type === "respond" ? (
-          <input
-            className="partner-practice-field"
-            placeholder="Type your answer"
-            value={answerInput}
-            onChange={(e) => setAnswerInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && canCheck) handlePrimary();
-            }}
-          />
-        ) : null}
-      </div>
-
-      {feedback ? (
-        <p
-          className={`partner-practice-feedback ${
-            feedback === "correct" ? "ok" : "bad"
-          }`}
-        >
-          {feedbackMsg}
-        </p>
+      {responseDiffers ? (
+        <div className="partner-practice-response-target">
+          <div className="partner-practice-label-row">
+            <p className="partner-practice-context-label">Your response:</p>
+            <SpeechButton phrase={drill.responsePhrase} langCode={langCode} />
+          </div>
+          {responseBreakdown?.length ? (
+            <PhraseBreakdownList
+              phrase={drill.responsePhrase}
+              words={responseBreakdown}
+              isChinese={isChineseLesson}
+              variant={viewVariant}
+              overallTranslation={responseHint}
+              colorScheme="onLight"
+            />
+          ) : (
+            <div className="partner-practice-phrase-card">
+              <div className="partner-practice-main-text">
+                <ChineseText
+                  text={drill.responsePhrase}
+                  isChinese={isChineseLesson}
+                  variant={viewVariant}
+                  className="partner-phrase-size"
+                />
+              </div>
+              {responseHint ? (
+                <p className="partner-practice-meaning">{responseHint}</p>
+              ) : null}
+            </div>
+          )}
+        </div>
       ) : null}
+
+      <div className="partner-practice-record-block">
+        <p className="partner-practice-hint">
+          Watch your partner, then record yourself saying your response in their
+          language.
+        </p>
+
+        {recorder.status === "recording" || recorder.status === "requesting" ? (
+          <div className="practice-rec-live">
+            <video
+              ref={(el) => recorder.attachVideo(el)}
+              className="practice-rec-preview"
+              muted
+              playsInline
+              autoPlay
+            />
+            {recorder.status === "recording" && (
+              <p className="practice-rec-timer">{recorder.seconds}s</p>
+            )}
+          </div>
+        ) : null}
+
+        {recorder.status === "review" && recorder.previewUrl ? (
+          <div className="practice-rec-review">
+            <video
+              src={recorder.previewUrl}
+              className="practice-rec-preview"
+              controls
+              playsInline
+            />
+            {recorder.scoring ? (
+              <p className="practice-rec-scoring">Checking pronunciation…</p>
+            ) : recorder.score ? (
+              <div className="practice-rec-score">
+                <AccuracyGauge score={recorder.score.overall} />
+                <p className="practice-rec-score-feedback">{recorder.score.feedback}</p>
+              </div>
+            ) : recorder.scoreError ? (
+              <p className="practice-rec-score-feedback">{recorder.scoreError}</p>
+            ) : null}
+            <div className="practice-rec-confirm">
+              <button
+                type="button"
+                className="practice-rec-btn secondary"
+                onClick={recorder.discard}
+              >
+                Redo
+              </button>
+              <button
+                type="button"
+                className="practice-rec-btn primary"
+                onClick={handleKeep}
+                disabled={recorder.scoring}
+              >
+                Keep
+              </button>
+            </div>
+          </div>
+        ) : null}
+
+        {savedPreview && recorder.status !== "review" ? (
+          <div className="practice-rec-review">
+            <video
+              src={savedPreview}
+              className="practice-rec-preview"
+              controls
+              playsInline
+            />
+            <p className="practice-rec-saved">Your response saved</p>
+          </div>
+        ) : null}
+
+        {recorder.error && (
+          <p className="partner-practice-feedback bad">{recorder.error}</p>
+        )}
+
+        {recorder.status !== "recording" &&
+          recorder.status !== "review" &&
+          !savedPreview && (
+            <button
+              type="button"
+              className="partner-practice-btn"
+              onClick={() => void recorder.start()}
+            >
+              Record your response
+            </button>
+          )}
+
+        {recorder.status === "recording" && (
+          <button
+            type="button"
+            className="partner-practice-btn"
+            onClick={recorder.stop}
+          >
+            Stop
+          </button>
+        )}
+      </div>
 
       <button
         type="button"
-        className="partner-practice-btn"
-        disabled={!canCheck && feedback !== "correct"}
-        onClick={handlePrimary}
+        className="partner-practice-btn partner-practice-btn-secondary"
+        disabled={!canContinue}
+        onClick={onContinue}
       >
-        {feedback === "correct"
-          ? "Continue"
-          : drill.type === "learn"
-            ? "Continue"
-            : "Check"}
+        {step + 1 >= drills.length ? "Finish lesson" : "Next phrase"}
       </button>
     </div>
   );
-}
-
-export function checkPartnerDrill(
-  drill: PracticeDrill,
-  answerInput: string,
-): { ok: boolean; message: string } {
-  if (drill.type === "learn") {
-    return { ok: true, message: "Nice — now try saying it yourself." };
-  }
-  if (drill.type === "repeat") {
-    return { ok: true, message: "Nice — say it out loud like they did." };
-  }
-  if (isCloseEnough(answerInput, drill.phrase)) {
-    return { ok: true, message: "Nice reply!" };
-  }
-  return { ok: false, message: `Example answer: ${drill.phrase}` };
 }

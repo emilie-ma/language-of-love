@@ -1,6 +1,7 @@
 import SwiftUI
-import AVKit
+import AVFoundation
 import UIKit
+
 
 @MainActor
 final class RecordViewModel: ObservableObject {
@@ -9,7 +10,6 @@ final class RecordViewModel: ObservableObject {
     @Published var pendingSegment: RecordedSegment?
     @Published var isLoadingCues = false
     @Published var showReview = false
-    @Published var showProfile = false
     @Published var isSending = false
     @Published var error: String?
     @Published var recordingSeconds: Double = 0
@@ -19,6 +19,10 @@ final class RecordViewModel: ObservableObject {
 
     @Published var scenarioId: String = ""
     @Published var scenarioLabel: String = ""
+    @Published var lessonNumber: Int = 1
+    /// Tracks which lesson number the current cues were fetched for.
+    /// When `sentLessonCount + 1` differs, activate() forces a refresh.
+    private var cueLessonNumber: Int = 0
 
     let recorder = RecordCameraRecorder()
     private let api = APIClient()
@@ -73,7 +77,7 @@ final class RecordViewModel: ObservableObject {
                 py: pair.py
             )
         }
-        return CueSuggestion(
+        var result = CueSuggestion(
             cue: ChineseConverter.applyHanziForLang(
                 cue.cue,
                 lang: spoken,
@@ -90,6 +94,12 @@ final class RecordViewModel: ObservableObject {
             promptContext: cue.promptContext,
             ruby: convertedRuby
         )
+        // Preserve and convert partnerLine/hint (these were silently dropped before).
+        if let pl = cue.partnerLine {
+            result.partnerLine = ChineseConverter.applyHanziForLang(pl, lang: spoken, variant: variant)
+        }
+        result.partnerLineHint = cue.partnerLineHint
+        return result
     }
 
     func turnLabel(for role: String?) -> String? {
@@ -102,15 +112,22 @@ final class RecordViewModel: ObservableObject {
 
     func activate(appModel: AppViewModel) async {
         store.syncChineseVariant(forLanguageCode: appModel.spokenLanguageCode())
+        let nextLesson = appModel.sentLessonCount + 1
+        lessonNumber = nextLesson
         await recorder.configureIfNeeded()
-        if cues.isEmpty {
-            await shuffleScenario(appModel: appModel)
+        // Reload cues when: no cues yet, OR the lesson number has advanced since
+        // the last fetch (i.e. user just sent a lesson and came back to record).
+        if cues.isEmpty || cueLessonNumber != nextLesson {
+            await loadCues(appModel: appModel)
         }
     }
 
     func deactivate() {
         recordTimer?.invalidate()
         recordTimer = nil
+        // Clear isReady synchronously on the main actor *before* dispatching the session
+        // stop, so a fast tab-switch back to Record never races with a stale isReady=false.
+        recorder.isReady = false
         recorder.pauseSession()
         ringLightEnabled = false
         showFlashSettings = false
@@ -145,7 +162,18 @@ final class RecordViewModel: ObservableObject {
         await loadCues(appModel: appModel)
     }
 
+    private func phraseKeysForDedup(appModel: AppViewModel) -> [String] {
+        var keys = Set(appModel.usedCueKeys())
+        for cue in cues {
+            let key = store.phraseKey(cue.cue)
+            if !key.isEmpty { keys.insert(key) }
+        }
+        return Array(keys)
+    }
+
     func loadCues(appModel: AppViewModel) async {
+        // Always recompute from current lesson count so lesson number advances after each send.
+        lessonNumber = appModel.sentLessonCount + 1
         isLoadingCues = true
         defer { isLoadingCues = false }
         do {
@@ -159,12 +187,15 @@ final class RecordViewModel: ObservableObject {
                 speakerNative: native,
                 count: AppConfig.lessonPhraseCount,
                 chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
-                scenarioId: scenarioId,
-                shuffleScenario: false
+                scenarioId: nil,          // let the server pick based on entryNumber
+                shuffleScenario: false,
+                entryNumber: lessonNumber,
+                usedPhraseKeys: phraseKeysForDedup(appModel: appModel)
             )
             cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
             if let id = batch.scenarioId { scenarioId = id }
             if let label = batch.scenarioLabel { scenarioLabel = label }
+            cueLessonNumber = lessonNumber   // mark that these cues are for this lesson
         } catch {
             self.error = error.localizedDescription
         }
@@ -183,8 +214,10 @@ final class RecordViewModel: ObservableObject {
                 speakerNative: native,
                 count: AppConfig.lessonPhraseCount,
                 chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
-                scenarioId: scenarioId,
-                shuffleScenario: true
+                scenarioId: scenarioId.isEmpty ? nil : scenarioId,
+                shuffleScenario: true,
+                entryNumber: lessonNumber,
+                usedPhraseKeys: phraseKeysForDedup(appModel: appModel)
             )
             cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
             if let id = batch.scenarioId { scenarioId = id }
@@ -356,12 +389,19 @@ final class RecordViewModel: ObservableObject {
             store.syncChineseVariant(forLanguageCode: spoken)
             let partner = store.partner
             let conversationTurns: [[String: Any]] = cues.prefix(AppConfig.lessonPhraseCount).map { cue in
-                [
+                var turn: [String: Any] = [
                     "role": cue.role ?? "teacher",
                     "cue": cue.cue,
                     "hint": cue.hint,
                     "promptContext": cue.promptContext as Any,
                 ]
+                if let pl = cue.partnerLine, !pl.isEmpty {
+                    turn["partnerLine"] = pl
+                }
+                if let plh = cue.partnerLineHint, !plh.isEmpty {
+                    turn["partnerLineHint"] = plh
+                }
+                return turn
             }
 
             _ = try await api.createLesson([
@@ -381,6 +421,9 @@ final class RecordViewModel: ObservableObject {
                 "scenarioLabel": scenarioLabel,
                 "conversationTurns": conversationTurns,
             ])
+
+            // Increment BEFORE refreshLessons so loadCues picks up the new count.
+            store.incrementSentLessonCount(coupleId: state.session.coupleId, memberId: member.id, language: spoken)
 
             for seg in segments {
                 try? FileManager.default.removeItem(at: seg.fileURL)
@@ -411,6 +454,7 @@ private extension Array {
 
 struct RecordView: View {
     let isActive: Bool
+    @Binding var showProfile: Bool
 
     @EnvironmentObject private var appModel: AppViewModel
     @EnvironmentObject private var session: SessionStore
@@ -418,7 +462,7 @@ struct RecordView: View {
     @StateObject private var recordButton = RecordButtonController()
     @State private var sentToast = false
     @State private var reviewPlayIndex = 0
-    @State private var reviewPlayer: AVPlayer?
+    @State private var reviewPlayURL: URL?
 
     private var cameraBlocked: Bool {
         !model.recorder.isReady && model.recorder.errorMessage != nil
@@ -461,7 +505,7 @@ struct RecordView: View {
             if let pending = model.pendingSegment {
                 PendingClipPlayer(url: pending.fileURL)
                     .id(pending.id)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
             }
 
             if model.ringLightEnabled, model.pendingSegment == nil {
@@ -494,6 +538,9 @@ struct RecordView: View {
             if cameraBlocked {
                 cameraErrorOverlay
                     .zIndex(50)
+            } else if !model.recorder.isReady && model.recorder.errorMessage == nil {
+                cameraStartingOverlay
+                    .zIndex(45)
             }
 
             if sentToast {
@@ -515,12 +562,9 @@ struct RecordView: View {
         .onChange(of: model.showReview) { _, open in
             if open, let first = model.segments.first {
                 reviewPlayIndex = 0
-                let player = AVPlayer(url: first.fileURL)
-                reviewPlayer = player
-                player.play()
+                reviewPlayURL = first.fileURL
             } else if !open {
-                reviewPlayer?.pause()
-                reviewPlayer = nil
+                reviewPlayURL = nil
             }
         }
         .onChange(of: isActive) { _, active in
@@ -529,6 +573,19 @@ struct RecordView: View {
             } else {
                 model.deactivate()
             }
+        }
+        .onChange(of: model.recorder.isReady) { _, ready in
+            if ready && isActive {
+                Task { await model.recorder.resumeSession() }
+            }
+        }
+        .onChange(of: session.currentMember?.speaks) { old, new in
+            guard old != nil, new != nil, old != new, isActive else { return }
+            Task { await model.reloadCuesAfterProfileChange(appModel: appModel) }
+        }
+        .onChange(of: session.currentMember?.learning) { old, new in
+            guard old != nil, new != nil, old != new, isActive else { return }
+            Task { await model.reloadCuesAfterProfileChange(appModel: appModel) }
         }
         .overlay {
             if model.showFlashSettings && model.ringLightEnabled && !cameraBlocked && !model.showReview {
@@ -550,12 +607,6 @@ struct RecordView: View {
                 }
                 .transition(.opacity)
             }
-        }
-        .sheet(isPresented: $model.showProfile) {
-            ProfileSettingsSheet {
-                Task { await model.reloadCuesAfterProfileChange(appModel: appModel) }
-            }
-            .environmentObject(session)
         }
         .alert("Error", isPresented: Binding(
             get: { model.error != nil },
@@ -584,7 +635,7 @@ struct RecordView: View {
             }
             Spacer()
 
-            HStack(spacing: 0) {
+            HStack(spacing: 6) {
                 if model.recorder.isRecording {
                     Text("\(model.timeLeft)s")
                         .font(.caption.bold())
@@ -593,7 +644,6 @@ struct RecordView: View {
                         .background(Color.red.opacity(0.85))
                         .clipShape(Capsule())
                         .foregroundStyle(.white)
-                        .padding(.trailing, 4)
                 } else if model.segments.count > 0, model.pendingSegment == nil {
                     Button {
                         model.showReview = true
@@ -609,21 +659,13 @@ struct RecordView: View {
                     .buttonStyle(.plain)
                 }
 
-                if !cameraBlocked && !model.showReview && model.pendingSegment == nil {
+                // Hide flash toggle when the Review pill is shown to avoid crowding.
+                if !cameraBlocked && !model.showReview && model.pendingSegment == nil
+                    && !(model.segments.count > 0) {
                     flashToggleButton
                 }
 
-                if !model.recorder.isRecording {
-                    Button {
-                        model.showProfile = true
-                    } label: {
-                        LucideIconView(kind: .userRound, size: 22, color: .white.opacity(0.9))
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Profile and languages")
-                }
+                ProfileToolbarButton(showProfile: $showProfile, iconColor: .white.opacity(0.9))
             }
         }
         .zIndex(10)
@@ -698,14 +740,14 @@ struct RecordView: View {
                 ProgressView().tint(.white)
             } else if let cue = model.currentCue {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        if !model.scenarioLabel.isEmpty {
-                            Text(model.scenarioLabel)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.85))
+                    HStack(alignment: .center) {
+                        HStack(spacing: 6) {
+                            Text("Lesson \(model.lessonNumber)")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 4)
-                                .background(.white.opacity(0.14), in: Capsule())
+                                .background(Color.white.opacity(0.22), in: Capsule())
                         }
                         Spacer()
                         Text("Phrase \(model.phraseNumber) of \(AppConfig.lessonPhraseCount)")
@@ -713,24 +755,29 @@ struct RecordView: View {
                             .foregroundStyle(.white.opacity(0.7))
                     }
 
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    // Dice button floats as a top-trailing overlay so the cue text
+                    // always has the full available width — critical for CJK languages.
+                    ZStack(alignment: .topTrailing) {
                         Group {
                             if shouldShowRuby(for: cue.cue) {
                                 RubyHanziView(
                                     text: cue.cue,
                                     variant: chineseVariant,
                                     onDark: true,
-                                    font: usesLargeCueText ? .system(size: 30, weight: .regular) : .body,
+                                    font: usesLargeCueText ? .system(size: 26, weight: .regular) : .body,
                                     apiPairs: rubyPairs(from: cue)
                                 )
                             } else {
                                 Text(hanziForDisplay(cue.cue))
-                                    .font(usesLargeCueText ? .system(size: 30, weight: .regular) : .body)
+                                    .font(usesLargeCueText ? .system(size: 26, weight: .regular) : .body)
                                     .foregroundStyle(.white)
                                     .multilineTextAlignment(.leading)
                                     .lineSpacing(usesLargeCueText ? 6 : 2)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
+                        // Reserve space on the trailing edge for the dice button when visible
+                        .padding(.trailing, model.segments.isEmpty ? 48 : 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
 
                         if model.segments.isEmpty {
@@ -858,22 +905,19 @@ struct RecordView: View {
                     Text("review your lesson")
                         .font(.title2.bold())
                         .foregroundStyle(.white)
-                    Text("\(model.segments.count) phrases · ready to send")
-                        .foregroundStyle(.white.opacity(0.7))
+                        .padding(.top, 8)
 
-                    if let reviewPlayer {
-                        VideoPlayer(player: reviewPlayer)
-                            .frame(height: 200)
+                    if let url = reviewPlayURL {
+                        ClipFillPlayerRepresentable(url: url)
+                            .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
                             .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
 
                     ForEach(Array(model.segments.enumerated()), id: \.element.id) { index, seg in
                         Button {
                             reviewPlayIndex = index
-                            reviewPlayer?.pause()
-                            let player = AVPlayer(url: seg.fileURL)
-                            reviewPlayer = player
-                            player.play()
+                            reviewPlayURL = seg.fileURL
                         } label: {
                             HStack(alignment: .top, spacing: 12) {
                                 Text("\(index + 1)")
@@ -937,8 +981,7 @@ struct RecordView: View {
 
                     Button("undo last") {
                         model.redoLastSegment()
-                        reviewPlayer?.pause()
-                        reviewPlayer = nil
+                        reviewPlayURL = nil
                     }
                     .foregroundStyle(.white.opacity(0.85))
 
@@ -952,9 +995,24 @@ struct RecordView: View {
                     }
                     .foregroundStyle(.white.opacity(0.6))
                 }
-                .padding(32)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
             }
         }
+    }
+
+    private var cameraStartingOverlay: some View {
+        VStack(spacing: 16) {
+            ProgressView()
+                .tint(.white)
+                .scaleEffect(1.1)
+            Text(model.recorder.isConfiguring ? "Starting camera…" : "Preparing camera…")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.white.opacity(0.9))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black.opacity(0.35))
+        .allowsHitTesting(false)
     }
 
     private var cameraErrorOverlay: some View {

@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import type { CoupleMember, CoupleSession } from "@/lib/types";
 import {
+  isPendingPartnerEmail,
+  memberIdentityMatches,
+  normalizeAccountEmail,
+} from "@/lib/couple-account";
+import {
   blobConfigured,
   generateId,
   generateInviteCode,
@@ -8,10 +13,8 @@ import {
   getCoupleByInvite,
   isInviteCodeUsed,
   kvConfigured,
-  markInviteCodeUsed,
   normalizeInviteCode,
   persistenceConfigured,
-  removeInviteCodeFromIndex,
   rotateInviteCode,
   saveCouple,
 } from "@/lib/server-store";
@@ -75,12 +78,13 @@ async function handleCouplePost(request: Request) {
   const action = body.action as string;
 
   if (action === "create") {
-    const { name, speaks, learning, partnerEmail, starterEmail, email } =
+    const { name, speaks, learning, partnerEmail, partnerName, starterEmail, email } =
       body as {
         name: string;
         speaks: string;
         learning: string;
         partnerEmail?: string;
+        partnerName?: string;
         starterEmail?: string;
         email?: string;
       };
@@ -133,6 +137,7 @@ async function handleCouplePost(request: Request) {
       members: [member],
       starterEmail: myEmail,
       partnerEmail: partnerAddr,
+      partnerName: partnerName?.trim() || undefined,
       createdAt: new Date().toISOString(),
     };
 
@@ -152,18 +157,31 @@ async function handleCouplePost(request: Request) {
   }
 
   if (action === "join") {
-    const { inviteCode, inviteToken, name, speaks, learning } = body as {
+    const { inviteCode, inviteToken, name, email, speaks, learning } = body as {
       inviteCode: string;
       inviteToken?: string;
       name: string;
+      email?: string;
       speaks?: string;
       learning?: string;
     };
+
+    const trimmedName = name?.trim() ?? "";
+    const trimmedEmail = email?.trim() ?? "";
 
     const normalizedCode = normalizeInviteCode(inviteCode);
     if (normalizedCode.length !== 6) {
       return NextResponse.json(
         { error: "Invite code must be 6 characters" },
+        { status: 400 },
+      );
+    }
+    if (!trimmedName) {
+      return NextResponse.json({ error: "Your name is required." }, { status: 400 });
+    }
+    if (trimmedEmail && !isValidEmail(trimmedEmail)) {
+      return NextResponse.json(
+        { error: "Enter a valid email address." },
         { status: 400 },
       );
     }
@@ -177,7 +195,7 @@ async function handleCouplePost(request: Request) {
         return NextResponse.json(
           {
             error:
-              "This invite code has expired — it only works once. Sign in with your email to get back in.",
+              "This invite code has expired. Sign in with your email to get back in.",
             expired: true,
             recoverable: true,
           },
@@ -190,15 +208,48 @@ async function handleCouplePost(request: Request) {
           : "Code not found — invite codes need shared storage on the server (Vercel Blob or Upstash Redis).";
       return NextResponse.json({ error: hint }, { status: 404 });
     }
+
+    // When email is omitted, infer it from the session by name match so
+    // the partner can join/re-login with just their first name and the couple code.
+    const effectiveEmail = trimmedEmail || inferEmailFromName(existing, trimmedName);
+    if (!effectiveEmail) {
+      return NextResponse.json(
+        { error: "Name not found on this couple. Check your name matches what was entered during setup." },
+        { status: 403 },
+      );
+    }
+
     if (existing.members.length >= 2) {
+      const identity = memberIdentityMatches(existing, effectiveEmail, trimmedName);
+      if (!identity) {
+        return NextResponse.json(
+          {
+            error: "Name doesn't match this couple code. Check your name matches what was entered during setup.",
+          },
+          { status: 403 },
+        );
+      }
+
+      const inviteTokenOut = signInviteToken(existing);
+      return NextResponse.json({
+        session: existing,
+        memberId: identity.member.id,
+        inviteToken: inviteTokenOut,
+        signedIn: true,
+      });
+    }
+
+    if (!isPendingPartnerEmail(existing, effectiveEmail)) {
+      const starterMatch =
+        normalizeAccountEmail(effectiveEmail) ===
+        existing.starterEmail?.trim().toLowerCase();
       return NextResponse.json(
         {
-          error:
-            "This couple is already linked. Sign in with your email to open your space on this device.",
-          linked: true,
-          recoverable: true,
+          error: starterMatch
+            ? "You're the starter — use your own device or sign in with your email."
+            : "Name not recognized on this couple. Check your name matches what your partner entered.",
         },
-        { status: 409 },
+        { status: 403 },
       );
     }
 
@@ -214,7 +265,7 @@ async function handleCouplePost(request: Request) {
 
     const member: CoupleMember = {
       id: generateId("m"),
-      name: name.trim(),
+      name: trimmedName,
       speaks: inferred.speaks,
       learning: inferred.learning,
       role: "partner",
@@ -225,7 +276,6 @@ async function handleCouplePost(request: Request) {
       members: [...existing.members, member],
     };
     await saveCouple(session);
-    await markInviteCodeUsed(existing.inviteCode);
 
     const nextInviteToken = signInviteToken(session);
     return NextResponse.json({
@@ -233,6 +283,58 @@ async function handleCouplePost(request: Request) {
       memberId: member.id,
       inviteToken: nextInviteToken,
     });
+  }
+
+  if (action === "updateLanguages") {
+    const { coupleId, memberId, speaks } = body as {
+      coupleId?: string;
+      memberId?: string;
+      speaks?: string;
+    };
+    if (!coupleId?.trim() || !memberId?.trim()) {
+      return NextResponse.json(
+        { error: "coupleId and memberId are required" },
+        { status: 400 },
+      );
+    }
+    if (!speaks?.trim()) {
+      return NextResponse.json(
+        { error: "Pick a language to teach." },
+        { status: 400 },
+      );
+    }
+
+    const existing = await getCouple(coupleId.trim());
+    if (!existing) {
+      return NextResponse.json({ error: "Couple not found" }, { status: 404 });
+    }
+    const member = existing.members.find((m) => m.id === memberId.trim());
+    if (!member) {
+      return NextResponse.json(
+        { error: "Member not found on this couple" },
+        { status: 404 },
+      );
+    }
+
+    const teaching = normalizeLangCode(speaks);
+    if (teaching === normalizeLangCode(member.learning)) {
+      return NextResponse.json(
+        { error: "You can't teach the language you're learning — pick a different one." },
+        { status: 400 },
+      );
+    }
+
+    // The language you teach IS the language your partner learns, so keep
+    // the two sides mirrored: my `speaks` drives my partner's `learning`.
+    const members = existing.members.map((m) =>
+      m.id === member.id
+        ? { ...m, speaks: teaching }
+        : { ...m, learning: teaching },
+    );
+    const session: CoupleSession = { ...existing, members };
+    await saveCouple(session);
+
+    return NextResponse.json({ session });
   }
 
   if (action === "refreshInviteCode") {
@@ -291,16 +393,10 @@ export async function GET(request: Request) {
         { status: 404 },
       );
     }
-    if (session.members.length >= 2) {
-      return NextResponse.json(
-        {
-          error: "This couple is already linked.",
-          linked: true,
-        },
-        { status: 409 },
-      );
-    }
-    return NextResponse.json({ session });
+    return NextResponse.json({
+      session,
+      linked: session.members.length >= 2,
+    });
   }
 
   if (coupleId) {
@@ -312,4 +408,33 @@ export async function GET(request: Request) {
   }
 
   return NextResponse.json({ error: "coupleId or code required" }, { status: 400 });
+}
+
+/**
+ * Infer the email on file for a given name so the partner can join with
+ * just their first name + couple code (no email re-entry required).
+ * Checks starter and partner slots; returns the stored email if the
+ * provided name matches the stored name (case-insensitive).
+ */
+function inferEmailFromName(
+  session: { starterEmail?: string; partnerEmail?: string; partnerName?: string; members: { name: string; role: string }[] },
+  name: string,
+): string {
+  const normalized = name.trim().toLowerCase();
+  // Check already-joined members first (both starter and partner can re-login by name).
+  for (const member of session.members) {
+    if (member.name.trim().toLowerCase() !== normalized) continue;
+    if (member.role === "starter" && session.starterEmail) return session.starterEmail.trim().toLowerCase();
+    if (member.role === "partner" && session.partnerEmail) return session.partnerEmail.trim().toLowerCase();
+  }
+  // Check the pending partner slot (partner hasn't joined yet).
+  if (session.partnerEmail && !session.members.some((m) => m.role === "partner")) {
+    const storedPartnerName = session.partnerName?.trim().toLowerCase() ?? "";
+    // If the starter stored the partner's name, require it to match.
+    // If no partner name was stored, accept any name (backwards-compat).
+    if (!storedPartnerName || storedPartnerName === normalized) {
+      return session.partnerEmail.trim().toLowerCase();
+    }
+  }
+  return "";
 }

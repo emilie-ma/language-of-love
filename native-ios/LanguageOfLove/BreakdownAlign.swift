@@ -38,15 +38,41 @@ enum BreakdownAlign {
         return out
     }
 
+    /// True when gloss is a CJK-only string that appears inside hanzi
+    /// (i.e. the AI returned a character as its own "definition").
+    private static func isCJKPlaceholderGloss(_ gloss: String, in hanzi: String) -> Bool {
+        guard !gloss.isEmpty else { return false }
+        let allCJK = gloss.unicodeScalars.allSatisfy {
+            (0x4E00...0x9FFF).contains($0.value)
+            || (0x3400...0x4DBF).contains($0.value)
+            || (0xF900...0xFAFF).contains($0.value)
+        }
+        return allCJK && hanzi.contains(gloss)
+    }
+
+    private static func alignedPinyin(combined: String, pinyin: String) -> String {
+        guard !pinyin.isEmpty else { return "" }
+        let syllables = pinyin.split(separator: " ").count
+        let charCount = combined.unicodeScalars.filter {
+            (0x4E00...0x9FFF).contains($0.value)
+            || (0x3400...0x4DBF).contains($0.value)
+            || (0xF900...0xFAFF).contains($0.value)
+        }.count
+        // Misaligned pinyin is worse than no pinyin — clear it.
+        return (charCount == 0 || syllables == charCount) ? pinyin : ""
+    }
+
     private static func coalesce(_ words: [WordBreakdown]) -> [WordBreakdown] {
         var merged: [WordBreakdown] = []
         for w in words {
             if isPunctuation(w.hanzi) {
                 if var last = merged.popLast() {
+                    let combinedHanzi = last.hanzi + w.hanzi
+                    let combinedPinyin = [last.pinyin, w.pinyin].filter { !$0.isEmpty }.joined(separator: " ")
                     last = WordBreakdown(
                         gloss: last.gloss,
-                        hanzi: last.hanzi + w.hanzi,
-                        pinyin: [last.pinyin, w.pinyin].filter { !$0.isEmpty }.joined(separator: " "),
+                        hanzi: combinedHanzi,
+                        pinyin: alignedPinyin(combined: combinedHanzi, pinyin: combinedPinyin),
                         startChar: last.startChar,
                         endChar: w.endChar ?? last.endChar
                     )
@@ -61,10 +87,14 @@ enum BreakdownAlign {
                 w.gloss.range(of: #"^[^\p{L}\p{N}]+$"#, options: .regularExpression) != nil
             )
             if useless, var last = merged.popLast() {
+                let combinedHanzi = last.hanzi + w.hanzi
+                let rawPinyin = [last.pinyin, w.pinyin].filter { !$0.isEmpty }.joined(separator: " ")
+                // Use the last segment's gloss unless it's a CJK placeholder
+                let gloss = isCJKPlaceholderGloss(last.gloss, in: combinedHanzi) ? "" : last.gloss
                 last = WordBreakdown(
-                    gloss: last.gloss,
-                    hanzi: last.hanzi + w.hanzi,
-                    pinyin: [last.pinyin, w.pinyin].filter { !$0.isEmpty }.joined(separator: " "),
+                    gloss: gloss,
+                    hanzi: combinedHanzi,
+                    pinyin: alignedPinyin(combined: combinedHanzi, pinyin: rawPinyin),
                     startChar: last.startChar,
                     endChar: w.endChar ?? last.endChar
                 )
@@ -73,7 +103,10 @@ enum BreakdownAlign {
             }
             merged.append(w)
         }
-        return merged.filter { !$0.gloss.isEmpty && !isPunctuation($0.hanzi) }
+        // Keep every word that isn't pure punctuation — a card without a gloss
+        // is acceptable (shows pronunciation + word); filtering removes it
+        // entirely and produces a blank "black bar" when all words lack glosses.
+        return merged.filter { !isPunctuation($0.hanzi) && !$0.hanzi.isEmpty }
     }
 
     private static func isPunctuation(_ text: String) -> Bool {

@@ -82,6 +82,26 @@ h1.onboarding-step-heading {
   margin-top: 8px;
 }
 
+.onboarding-labeled-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.onboarding-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-dark);
+}
+
+.onboarding-field-label .text-input-field {
+  margin-top: 0;
+  font-weight: 400;
+}
+
 .onboarding-field-group .text-input-field {
   margin-top: 12px;
 }

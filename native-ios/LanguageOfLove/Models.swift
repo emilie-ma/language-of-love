@@ -22,6 +22,7 @@ struct CoupleSession: Codable, Equatable {
     var members: [CoupleMember]
     var starterEmail: String?
     var partnerEmail: String?
+    var partnerName: String?
     let createdAt: String
 }
 
@@ -59,6 +60,8 @@ struct PhraseEntry: Codable, Equatable, Identifiable {
     var chineseVariant: ChineseVariant?
     var turnRole: ConversationRole?
     var promptContext: String?
+    var partnerLine: String?
+    var partnerLineHint: String?
 }
 
 enum PhraseSource: String, Codable {
@@ -75,6 +78,7 @@ struct LessonSegment: Codable, Identifiable, Equatable {
     let durationMs: Int
     var thumbnailBase64: String?
     var transcript: [TranscriptSegment]?
+    var videoMime: String?
 }
 
 struct Lesson: Codable, Identifiable, Equatable {
@@ -121,6 +125,8 @@ struct CueSuggestion: Codable, Equatable {
     let role: String?
     let promptContext: String?
     let ruby: [RubyCharPair]?
+    var partnerLine: String?
+    var partnerLineHint: String?
 }
 
 struct LanguageOption: Identifiable, Hashable {
@@ -172,6 +178,28 @@ enum LanguageCatalog {
         case "tr": return "TR"
         case "vi": return "VI"
         default: return String(norm.prefix(2)).uppercased()
+        }
+    }
+
+    static func speechRecognitionLocale(for code: String) -> Locale {
+        let norm = normalizeLangCode(code)
+        switch norm {
+        case "en": return Locale(identifier: "en-US")
+        case "es": return Locale(identifier: "es-ES")
+        case "fr": return Locale(identifier: "fr-FR")
+        case "de": return Locale(identifier: "de-DE")
+        case "it": return Locale(identifier: "it-IT")
+        case "pt": return Locale(identifier: "pt-BR")
+        case "zh-CN": return Locale(identifier: "zh-CN")
+        case "zh-TW": return Locale(identifier: "zh-TW")
+        case "ko": return Locale(identifier: "ko-KR")
+        case "ja": return Locale(identifier: "ja-JP")
+        case "hi": return Locale(identifier: "hi-IN")
+        case "ar": return Locale(identifier: "ar-SA")
+        case "ru": return Locale(identifier: "ru-RU")
+        case "tr": return Locale(identifier: "tr-TR")
+        case "vi": return Locale(identifier: "vi-VN")
+        default: return Locale(identifier: "en-US")
         }
     }
 }

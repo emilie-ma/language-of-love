@@ -1,39 +1,23 @@
 import { segmentIndexForPhrase } from "./lesson-utils";
 import type {
-  ConversationRole,
   Lesson,
   LessonSegment,
   PhraseEntry,
   TranscriptSegment,
 } from "./types";
 
-export type DrillType = "learn" | "repeat" | "respond";
+export type DrillType = "speak";
 
 export interface PracticeDrill {
   type: DrillType;
+  /** What the partner said (sender prompt) — matches the video clip. */
   phrase: string;
+  /** What the practicing partner should say back. */
+  responsePhrase: string;
   entry: PhraseEntry;
   phraseIndex: number;
   segment?: TranscriptSegment;
   segmentIndex?: number;
-  promptContext?: string;
-}
-
-export function resolveTurnRole(
-  entry: PhraseEntry,
-  index: number,
-  lesson: Lesson,
-): ConversationRole {
-  if (entry.turnRole) return entry.turnRole;
-  if (lesson.conversationRoles?.[index]) return lesson.conversationRoles[index]!;
-  return index % 2 === 0 ? "teacher" : "learner";
-}
-
-export function practiceTypeForRole(
-  role: ConversationRole,
-): "repeat" | "respond" {
-  // Partner hears a question → answer back; hears a reply line → repeat it.
-  return role === "teacher" ? "respond" : "repeat";
 }
 
 export function entriesFor(lesson: Lesson): PhraseEntry[] {
@@ -62,63 +46,62 @@ export function entriesFor(lesson: Lesson): PhraseEntry[] {
           },
         );
 
-  return raw.map((entry, i, all) => {
-    const turnRole = resolveTurnRole(entry, i, lesson);
-    const prevText = i > 0 ? all[i - 1]?.text : undefined;
-    return {
-      ...entry,
-      turnRole,
-      promptContext:
-        entry.promptContext ??
-        (turnRole === "learner" && prevText ? prevText : undefined),
-    };
+  return raw.map((entry, i) => ({
+    ...entry,
+    turnRole: entry.turnRole ?? lesson.conversationRoles?.[i] ?? "teacher",
+  }));
+}
+
+/** Sender prompts only — skip legacy learner lines from old lessons. */
+export function senderEntriesFor(lesson: Lesson): PhraseEntry[] {
+  const all = entriesFor(lesson);
+  const senderOnly = all.filter((e) => e.turnRole !== "learner");
+  const pick =
+    senderOnly.length >= Math.min(4, all.length)
+      ? senderOnly.slice(0, 4)
+      : all.filter((_, i) => i % 2 === 0).slice(0, 4);
+
+  return pick.map((entry, i) => {
+    if (entry.partnerLine?.trim()) return entry;
+    const idx = all.indexOf(entry);
+    const next = idx >= 0 ? all[idx + 1] : undefined;
+    const partnerLine =
+      next?.turnRole === "learner" ? next.text : entry.partnerLine;
+    return partnerLine ? { ...entry, partnerLine } : entry;
   });
 }
 
-/** Every lesson: learn + repeat/respond for each phrase (partner watches recording). */
+/** One step per phrase: watch partner clip, study vocab, record your response. */
 export function buildPracticeDrills(
   lesson: Lesson,
   segments: LessonSegment[] | null,
 ): PracticeDrill[] {
-  const entries = entriesFor(lesson);
-  const drills: PracticeDrill[] = [];
+  const entries = senderEntriesFor(lesson);
 
-  entries.forEach((entry, i) => {
+  return entries.map((entry, i) => {
     const phrase = entry.text;
+    const responsePhrase = entry.partnerLine?.trim() || phrase;
     const segmentIndex = segmentIndexForPhrase(i, segments, entries.length);
     const hasTimestamps = entry.startMs != null && entry.endMs != null;
     const segment: TranscriptSegment | undefined = hasTimestamps
       ? { text: phrase, startMs: entry.startMs!, endMs: entry.endMs! }
       : undefined;
-    const role = resolveTurnRole(entry, i, lesson);
-    const base = {
+
+    return {
+      type: "speak",
       phrase,
+      responsePhrase,
       entry,
       phraseIndex: i,
       segment,
       segmentIndex: segmentIndex ?? undefined,
-      promptContext: entry.promptContext,
     };
-
-    drills.push({ type: "learn", ...base });
-    drills.push({
-      type: practiceTypeForRole(role),
-      ...base,
-    });
   });
-
-  return drills;
 }
 
 export function drillStepLabel(
   drill: PracticeDrill,
   phraseCount: number,
 ): string {
-  if (drill.type === "learn") {
-    return `Learn phrase ${drill.phraseIndex + 1} of ${phraseCount}`;
-  }
-  if (drill.type === "respond") {
-    return `Answer phrase ${drill.phraseIndex + 1} of ${phraseCount}`;
-  }
-  return `Repeat phrase ${drill.phraseIndex + 1} of ${phraseCount}`;
+  return `Phrase ${drill.phraseIndex + 1} of ${phraseCount}`;
 }

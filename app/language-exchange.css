@@ -15,7 +15,7 @@
 
   body { font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif; background: var(--warm-bg); color: var(--text-dark); }
 
-  .app { max-width: 420px; margin: 0 auto; min-height: 100vh; background: var(--warm-bg); position: relative; overflow: hidden; display: flex; flex-direction: column; }
+  .app { max-width: 420px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; height: 100dvh; background: var(--warm-bg); position: relative; overflow: hidden; display: flex; flex-direction: column; }
 
   /* NAV */
   .nav { display: flex; justify-content: space-around; align-items: center; padding: 12px 0 max(20px, env(safe-area-inset-bottom)); background: var(--warm-bg); border-top: 1px solid var(--border); position: sticky; bottom: 0; z-index: 100; }

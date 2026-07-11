@@ -7,15 +7,13 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import AppShell from "../../components/AppShell";
 import ChineseText from "../../components/ChineseText";
 import CoupleGuard from "../../components/CoupleGuard";
-import PartnerPracticeDrill, {
-  checkPartnerDrill,
-} from "../../components/PartnerPracticeDrill";
+import PartnerPracticeDrill from "../../components/PartnerPracticeDrill";
+import SegmentVideo from "../../components/SegmentVideo";
 import RubyHanzi from "../../components/RubyHanzi";
 import { AppIcon, ChevronLeft } from "../../components/AppIcons";
 import "./practice.css";
@@ -40,11 +38,16 @@ import {
 import {
   buildPracticeDrills,
   entriesFor,
+  senderEntriesFor,
   type PracticeDrill,
 } from "@/lib/lesson-practice";
+import {
+  glossLangForPractice,
+  storedPhraseTranslations,
+} from "@/lib/lesson-translations";
 import { useCouple } from "@/lib/hooks";
 import { rubyPairsFromWord } from "@/lib/pinyin-ruby";
-import { breakdownTooGranular } from "@/lib/breakdown-align";
+import { breakdownIsUsable, breakdownTooGranular } from "@/lib/breakdown-align";
 import type {
   Lesson,
   LessonSegment,
@@ -76,16 +79,21 @@ function PracticeContent() {
 
   const [lesson, setLesson] = useState<Lesson | null>(null);
   const [step, setStep] = useState(0);
-  const [feedback, setFeedback] = useState<"correct" | "wrong" | null>(null);
-  const [feedbackMsg, setFeedbackMsg] = useState<string>("");
-  const [answerInput, setAnswerInput] = useState("");
   const [done, setDone] = useState(false);
+  const [recordedPhrases, setRecordedPhrases] = useState<Set<number>>(
+    () => new Set(),
+  );
 
   const [translations, setTranslations] = useState<string[] | null>(null);
   const [translating, setTranslating] = useState(false);
   const [viewVariant, setViewVariant] = useState<ChineseVariant>("simplified");
   const [breakdownLoading, setBreakdownLoading] = useState(false);
-  const [activeWordIdx, setActiveWordIdx] = useState<number | null>(null);
+  const [responseBreakdowns, setResponseBreakdowns] = useState<
+    WordBreakdown[][]
+  >([]);
+  const [responseTranslations, setResponseTranslations] = useState<
+    (string | null)[]
+  >([]);
 
   const patchLesson = useCallback(
     async (body: Record<string, unknown>) => {
@@ -160,22 +168,39 @@ function PracticeContent() {
   useEffect(() => {
     if (!lesson) return;
     setViewVariant(lesson.chineseVariant ?? getChineseVariant());
+    setResponseBreakdowns([]);
+    setResponseTranslations([]);
   }, [lesson?.id, lesson?.chineseVariant]);
 
   useEffect(() => {
-    if (!lesson || isAuthor) return;
-    const entries = entriesFor(lesson);
+    if (!lesson || isAuthor || !state) return;
+    const entries = senderEntriesFor(lesson);
+    const builtDrills = buildPracticeDrills(lesson, segments);
     const hasUsableBreakdown =
-      entries.every((e) => e.breakdown?.length) &&
+      entries.every(
+        (e) => breakdownIsUsable(e.breakdown) && Boolean(e.breakdown?.length),
+      ) &&
       !entries.some((e) => breakdownTooGranular(e.text, e.breakdown));
-    if (hasUsableBreakdown) return;
 
     let cancelled = false;
-    const phrases = entries.map((e) => e.text);
-    const run = async () => {
+
+    const loadPartnerBreakdowns = async () => {
+      if (hasUsableBreakdown) {
+        const stored = storedPhraseTranslations(lesson);
+        if (stored) setTranslations(stored);
+        else if (lesson.translations?.length) setTranslations(lesson.translations);
+        else if (lesson.phraseEntries?.some((e) => e.translation)) {
+          setTranslations(
+            lesson.phraseEntries!.map((e) => e.translation ?? ""),
+          );
+        }
+        return;
+      }
+
       setBreakdownLoading(true);
       try {
-        const me = getMember(state!);
+        const me = getMember(state);
+        const phrases = entries.map((e) => e.text);
         const r = await fetch("/api/phrase-breakdown", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -191,34 +216,126 @@ function PracticeContent() {
         const breakdowns: WordBreakdown[][] = Array.isArray(data.breakdowns)
           ? data.breakdowns
           : [];
+        const phraseTranslations: (string | null)[] = Array.isArray(
+          data.phraseTranslations,
+        )
+          ? data.phraseTranslations
+          : [];
+        if (phraseTranslations.length) {
+          setTranslations(phraseTranslations.map((t) => t ?? ""));
+        }
         if (!breakdowns.length) return;
 
-        const phraseEntries = entries.map((e, i) => ({
-          breakdown: breakdowns[i] ?? e.breakdown,
-          chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
-        }));
-
-        await patchLesson({ phraseEntries });
+        if (data.source === "ai") {
+          const phraseEntries = entries.map((e, i) => ({
+            text: e.text,
+            breakdown: breakdowns[i] ?? e.breakdown,
+            chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
+            translation: phraseTranslations[i] ?? e.translation,
+          }));
+          const patch: Record<string, unknown> = { phraseEntries };
+          const validTranslations = phraseTranslations
+            .filter((t): t is string => Boolean(t?.trim()))
+            .map((t) => t!.trim());
+          if (validTranslations.length === phrases.length) {
+            patch.translations = validTranslations;
+          }
+          await patchLesson(patch);
+        }
       } catch {
         // still works without breakdown
       } finally {
         if (!cancelled) setBreakdownLoading(false);
       }
     };
-    run();
+
+    const loadResponseBreakdowns = async () => {
+      const responsePhrases = builtDrills.map((d) => d.responsePhrase);
+      const promptPhrases = builtDrills.map((d) => d.phrase);
+      const hasDistinctResponse = responsePhrases.some(
+        (rp, i) => rp.trim().toLowerCase() !== promptPhrases[i]?.trim().toLowerCase(),
+      );
+      if (!hasDistinctResponse) return;
+
+      const responseCacheStale =
+        responseBreakdowns.length === 0 ||
+        responseBreakdowns.some((b) => !breakdownIsUsable(b));
+      if (!responseCacheStale && responseTranslations.length) return;
+
+      try {
+        const me = getMember(state);
+        const r = await fetch("/api/phrase-breakdown", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            phrases: responsePhrases,
+            spokenLang: lesson.phraseLang ?? "en",
+            learnerNative: lesson.glossLang ?? me?.speaks ?? "en",
+            chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
+          }),
+        });
+        const data = await r.json();
+        if (cancelled) return;
+        const breakdowns: WordBreakdown[][] = Array.isArray(data.breakdowns)
+          ? data.breakdowns
+          : [];
+        const phraseTranslations: (string | null)[] = Array.isArray(
+          data.phraseTranslations,
+        )
+          ? data.phraseTranslations
+          : [];
+        if (breakdowns.length) setResponseBreakdowns(breakdowns);
+        if (phraseTranslations.length) {
+          setResponseTranslations(phraseTranslations);
+        } else {
+          setResponseTranslations(
+            builtDrills.map(
+              (d) =>
+                lesson.phraseEntries?.[d.phraseIndex]?.partnerLineHint ?? null,
+            ),
+          );
+        }
+      } catch {
+        if (!cancelled) {
+          setResponseTranslations(
+            builtDrills.map(
+              (d) =>
+                lesson.phraseEntries?.[d.phraseIndex]?.partnerLineHint ?? null,
+            ),
+          );
+        }
+      }
+    };
+
+    void (async () => {
+      await loadPartnerBreakdowns();
+      await loadResponseBreakdowns();
+    })();
+
     return () => {
       cancelled = true;
     };
-  }, [lesson, isAuthor, state, patchLesson]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lesson?.id, isAuthor, state]);
 
   useEffect(() => {
-    if (!lesson || isAuthor || translations || translating) return;
-    const phrases = lesson.phrases.length ? lesson.phrases : lesson.script;
-    if (!phrases.length) return;
-    if (lesson.translations?.length === phrases.length) {
-      setTranslations(lesson.translations);
+    if (!lesson || isAuthor) return;
+
+    const stored = storedPhraseTranslations(lesson);
+    if (stored) {
+      setTranslations(stored);
       return;
     }
+
+    if (translations !== null || translating) return;
+
+    const phrases = lesson.phrases.length ? lesson.phrases : lesson.script;
+    if (!phrases.length) return;
+
+    const me = state ? getMember(state) : null;
+    const toLang = glossLangForPractice(lesson, me?.speaks);
+    const fromLang = lesson.phraseLang ?? "en";
+
     let cancelled = false;
     const run = async () => {
       setTranslating(true);
@@ -228,8 +345,8 @@ function PracticeContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phrases,
-            fromLang: lesson.phraseLang ?? "en",
-            toLang: lesson.glossLang ?? "en",
+            fromLang,
+            toLang,
           }),
         });
         const data = await r.json();
@@ -237,9 +354,11 @@ function PracticeContent() {
         const arr: string[] = Array.isArray(data.translations)
           ? data.translations
           : [];
-        setTranslations(arr);
         if (arr.length === phrases.length) {
+          setTranslations(arr);
           patchLesson({ translations: arr });
+        } else {
+          setTranslations([]);
         }
       } catch {
         if (!cancelled) setTranslations([]);
@@ -251,15 +370,7 @@ function PracticeContent() {
     return () => {
       cancelled = true;
     };
-  }, [lesson, isAuthor, translations, translating, patchLesson]);
-
-  /* eslint-disable react-hooks/set-state-in-effect */
-  useEffect(() => {
-    setFeedback(null);
-    setFeedbackMsg("");
-    setAnswerInput("");
-  }, [step]);
-  /* eslint-enable react-hooks/set-state-in-effect */
+  }, [lesson, isAuthor, translations, translating, patchLesson, state]);
 
   const advance = useCallback(() => {
     if (step + 1 >= drills.length) {
@@ -281,28 +392,23 @@ function PracticeContent() {
     }
   }, [drills.length, step, lessonId, patchLesson]);
 
-  const handleCheck = useCallback(() => {
-    const drill = drills[step];
-    if (!drill) return;
-    const result = checkPartnerDrill(drill, answerInput);
-    setFeedback(result.ok ? "correct" : "wrong");
-    setFeedbackMsg(result.message);
-  }, [drills, step, answerInput]);
+  const handleRecordingSaved = useCallback((phraseIndex: number) => {
+    setRecordedPhrases((prev) => new Set(prev).add(phraseIndex));
+  }, []);
 
   useEffect(() => {
-    setActiveWordIdx(null);
-  }, [step]);
-
-  useEffect(() => {
-    if (!done || !lesson || translations || translating) return;
+    if (!done || !lesson || translations !== null || translating) return;
     let cancelled = false;
     const phrases = lesson.phrases.length ? lesson.phrases : lesson.script;
+    const stored = storedPhraseTranslations(lesson);
+    if (stored) {
+      setTranslations(stored);
+      return;
+    }
+    const me = state ? getMember(state) : null;
+    const toLang = glossLangForPractice(lesson, me?.speaks);
+    const fromLang = lesson.phraseLang ?? "en";
     const run = async () => {
-      if (lesson.translations?.length === phrases.length) {
-        if (cancelled) return;
-        setTranslations(lesson.translations);
-        return;
-      }
       setTranslating(true);
       try {
         const r = await fetch("/api/translate-phrases", {
@@ -310,8 +416,8 @@ function PracticeContent() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phrases,
-            fromLang: lesson.phraseLang ?? "en",
-            toLang: lesson.glossLang ?? "en",
+            fromLang,
+            toLang,
           }),
         });
         const data = await r.json();
@@ -498,17 +604,22 @@ function PracticeContent() {
           isChineseLesson={isChineseLesson}
           viewVariant={viewVariant}
           breakdownLoading={breakdownLoading}
-          activeWordIdx={activeWordIdx}
-          setActiveWordIdx={setActiveWordIdx}
           phraseTranslation={
-            translations?.[current.phraseIndex ?? 0] ?? null
+            translations?.[current.phraseIndex ?? 0] ??
+            current.entry.translation ??
+            null
+          }
+          responseBreakdown={
+            responseBreakdowns[current.phraseIndex] ?? null
+          }
+          responseTranslation={
+            responseTranslations[current.phraseIndex] ??
+            current.entry.partnerLineHint ??
+            null
           }
           translating={translating}
-          answerInput={answerInput}
-          setAnswerInput={setAnswerInput}
-          feedback={feedback}
-          feedbackMsg={feedbackMsg}
-          onCheck={handleCheck}
+          hasRecording={recordedPhrases.has(current.phraseIndex)}
+          onRecordingSaved={handleRecordingSaved}
           onContinue={advance}
         />
       </div>
@@ -531,15 +642,6 @@ function SentPreview({
   onBack: () => void;
 }) {
   const [idx, setIdx] = useState(0);
-  const videoRef = useRef<HTMLVideoElement | null>(null);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !segments?.length) return;
-    v.currentTime = 0;
-    v.play().catch(() => undefined);
-  }, [idx, segments]);
-
   const current = segments?.[idx];
 
   return (
@@ -573,12 +675,11 @@ function SentPreview({
                 ))}
               </div>
             )}
-            <video
-              ref={videoRef}
-              src={current.videoBase64}
+            <SegmentVideo
+              lessonId={lesson.id}
+              segment={current}
+              segmentIndex={idx}
               className="sent-preview-video"
-              playsInline
-              controls
             />
             <p className="sent-preview-phrase-label">
               Phrase {idx + 1} of {segments?.length ?? 1}

@@ -11,9 +11,11 @@ enum ChineseConverter {
 
     static func convertHanzi(_ text: String, variant: ChineseVariant) -> String {
         guard !text.isEmpty else { return text }
+        // "Traditional-Simplified" forward = Trad→Simp (reverse=false).
+        // reverse=true  → Simp→Trad. So to TARGET Traditional we need reverse=true.
         if let converted = text.applyingTransform(
             StringTransform("Traditional-Simplified"),
-            reverse: variant == .simplified
+            reverse: variant == .traditional
         ) {
             return converted
         }
@@ -22,7 +24,7 @@ enum ChineseConverter {
             mutable,
             nil,
             "Traditional-Simplified" as CFString,
-            variant == .simplified
+            variant == .traditional
         )
         return ok ? (mutable as String) : text
     }

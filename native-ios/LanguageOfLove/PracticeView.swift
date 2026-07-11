@@ -1,5 +1,4 @@
 import SwiftUI
-import AVKit
 
 struct PracticeView: View {
     let lesson: Lesson
@@ -9,12 +8,19 @@ struct PracticeView: View {
     @State private var drills: [PracticeDrill] = []
     @State private var step = 0
     @State private var completed = false
-    @State private var feedback: String?
-    @State private var typedAnswer = ""
-    @State private var player: AVPlayer?
+    @State private var videoUnavailable = false
+    @State private var videoURL: URL?
+    @State private var videoIsPlaying = true
     @State private var breakdowns: [[WordBreakdown]] = []
+    @State private var responseBreakdowns: [[WordBreakdown]] = []
+    /// AI-generated full English translations for each partner phrase.
+    @State private var partnerTranslations: [String?] = []
+    /// AI-generated full English translations for each response phrase.
+    @State private var responseTranslations: [String?] = []
     @State private var breakdownLoading = false
-    @State private var activeWordIdx: Int?
+    @State private var recordedPhrases: Set<Int> = []
+    @State private var responsePreviewURL: URL?
+    @State private var showResponsePicker = false
 
     private let api = APIClient()
     private let store = SessionStore.shared
@@ -30,6 +36,24 @@ struct PracticeView: View {
             return breakdowns[drill.phraseIndex]
         }
         return lesson.phraseEntries?[safe: drill.phraseIndex]?.breakdown ?? []
+    }
+
+    private var currentResponseBreakdown: [WordBreakdown] {
+        guard let drill = currentDrill else { return [] }
+        if drill.phraseIndex < responseBreakdowns.count {
+            return responseBreakdowns[drill.phraseIndex]
+        }
+        return []
+    }
+
+    private var currentResponseHint: String? {
+        guard let drill = currentDrill else { return nil }
+        let idx = drill.phraseIndex
+        // Prefer AI-generated full translation; fall back to partnerLineHint from cue data.
+        if idx < responseTranslations.count, let t = responseTranslations[idx], !t.isEmpty {
+            return t
+        }
+        return lesson.phraseEntries?[safe: idx]?.partnerLineHint
     }
 
     var body: some View {
@@ -55,222 +79,238 @@ struct PracticeView: View {
             }
         }
         .onChange(of: step) { _, _ in
-            feedback = nil
-            typedAnswer = ""
-            activeWordIdx = nil
+            videoUnavailable = false
+            videoURL = nil
+            responsePreviewURL = nil
             if let drill = currentDrill {
                 loadVideoIfNeeded(drill)
+            }
+        }
+        .sheet(isPresented: $showResponsePicker, onDismiss: {
+            // Only resume the partner video if there's no response preview playing
+            // alongside it — otherwise both videos would overlap audio.
+            if responsePreviewURL == nil {
+                videoIsPlaying = true
+            }
+        }) {
+            if let drill = currentDrill {
+                PracticeRecordResponseView(
+                    responsePhrase: drill.responsePhrase,
+                    phraseHint: currentResponseHint,
+                    breakdown: currentResponseBreakdown,
+                    isChinese: ChineseConverter.isChineseLang(lesson.phraseLang),
+                    chineseVariant: lesson.chineseVariant ?? .simplified,
+                    langCode: lesson.phraseLang ?? ""
+                ) { url in
+                    responsePreviewURL = url
+                    recordedPhrases.insert(drill.phraseIndex)
+                }
+            }
+        }
+        .onChange(of: responsePreviewURL) { _, newURL in
+            guard newURL != nil, let drill = currentDrill else { return }
+            // Auto-advance to the next phrase ~0.6 s after the sheet dismisses
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if canContinue(drill) { advance() }
             }
         }
     }
 
     private func drillView(for drill: PracticeDrill) -> some View {
         ScrollView {
-            VStack(spacing: 20) {
-                ProgressView(value: Double(step), total: Double(max(1, drills.count)))
+            VStack(alignment: .leading, spacing: 0) {
+                // Progress bar
+                ProgressView(value: Double(step + 1), total: Double(max(1, drills.count)))
                     .tint(LOLTheme.accent)
-                    .padding(.horizontal)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 16)
 
-                Text(drill.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(LOLTheme.textSecondary)
-
-                if let player {
-                    VideoPlayer(player: player)
-                        .frame(height: 180)
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .padding(.horizontal)
+                // Partner video
+                if let url = videoURL, !videoUnavailable {
+                    ZStack {
+                        ClipFillPlayerRepresentable(url: url, isPlaying: videoIsPlaying)
+                            .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                            .frame(maxWidth: .infinity)
+                        if !videoIsPlaying {
+                            Image(systemName: "play.fill")
+                                .font(.system(size: 48, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .shadow(color: .black.opacity(0.5), radius: 12, x: 0, y: 4)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
+                    .onTapGesture { videoIsPlaying.toggle() }
+                    .padding(.bottom, 20)
+                } else if videoUnavailable {
+                    Text("Video unavailable (recorded on desktop)")
+                        .font(.footnote)
+                        .foregroundStyle(LOLTheme.textSecondary)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 20)
                 }
 
-                phraseBlock(for: drill)
+                // ── Partner phrase ─────────────────────────────────────────
+                partnerPhraseBlock(for: drill)
+                    .padding(.horizontal, 16)
 
-                drillInput(for: drill)
+                Divider()
+                    .padding(.vertical, 20)
+                    .padding(.horizontal, 16)
 
-                if let feedback {
-                    Text(feedback)
-                        .font(.subheadline)
-                        .foregroundStyle(feedback.contains("Nice") || feedback.contains("Great") ? .green : .red)
-                }
-
-                Button(drill.type == .learn ? "Continue" : "Check") { check(drill) }
-                    .buttonStyle(.borderedProminent)
-                    .tint(LOLTheme.accent)
-                    .disabled(!canCheck(drill))
+                // ── Your response ──────────────────────────────────────────
+                responseSectionBlock(for: drill)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 32)
             }
             .padding(.top, 16)
-            .padding(.bottom, 32)
         }
     }
 
     @ViewBuilder
-    private func phraseBlock(for drill: PracticeDrill) -> some View {
-        VStack(spacing: 12) {
-            if drill.type == .respond, let prompt = drill.promptContext, !prompt.isEmpty {
-                Text("They said:")
-                    .font(.caption)
-                    .foregroundStyle(LOLTheme.textSecondary)
-                Text(prompt)
-                    .font(.subheadline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(LOLTheme.textPrimary)
-            }
-
+    private func partnerPhraseBlock(for drill: PracticeDrill) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
             if breakdownLoading && currentBreakdown.isEmpty {
-                Text("Loading word breakdown…")
+                Text("Loading…")
                     .font(.caption)
                     .foregroundStyle(LOLTheme.textSecondary)
             } else if !currentBreakdown.isEmpty {
-                inlineBreakdownPhrase(words: currentBreakdown, phrase: drill.answer)
+                PhraseBreakdownListView(
+                    phrase: drill.prompt,
+                    words: currentBreakdown,
+                    isChinese: ChineseConverter.isChineseLang(lesson.phraseLang),
+                    variant: lesson.chineseVariant ?? .simplified,
+                    overallTranslation: phraseTranslation(for: drill),
+                    colorScheme: .onLight
+                )
             } else if ChineseConverter.isChineseLang(lesson.phraseLang) {
                 RubyHanziView(
-                    text: drill.answer,
+                    text: drill.prompt,
                     variant: lesson.chineseVariant ?? .simplified,
                     onDark: false,
                     font: .title2
                 )
-                .padding(.horizontal)
+                if let translation = phraseTranslation(for: drill) {
+                    Text(translation)
+                        .font(.subheadline)
+                        .foregroundStyle(LOLTheme.textSecondary)
+                }
             } else {
-                Text(drill.answer)
+                Text(drill.prompt)
                     .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                    .foregroundStyle(LOLTheme.textPrimary)
+                if let translation = phraseTranslation(for: drill) {
+                    Text(translation)
+                        .font(.subheadline)
+                        .foregroundStyle(LOLTheme.textSecondary)
+                }
             }
+
+            // Hear the partner's phrase spoken in their language.
+            SpeechButton(
+                phrase: drill.prompt,
+                langCode: lesson.phraseLang ?? "",
+                size: 36,
+                colorScheme: .onLight
+            )
         }
     }
 
-    private func inlineBreakdownPhrase(words: [WordBreakdown], phrase: String) -> some View {
-        let segments = BreakdownAlign.prepare(phrase: phrase, words: words)
-        return RubyFlowLayout(spacing: 8, lineSpacing: 14) {
-            ForEach(Array(segments.enumerated()), id: \.offset) { idx, word in
-                Button {
-                    activeWordIdx = activeWordIdx == idx ? nil : idx
-                } label: {
-                    segmentRubyView(word: word, active: activeWordIdx == idx)
-                        .padding(.bottom, 6)
-                        .overlay(alignment: .bottom) {
-                            Rectangle()
-                                .frame(height: 2)
-                                .foregroundStyle(
-                                    activeWordIdx == idx
-                                        ? Color(red: 0.49, green: 0.23, blue: 0.93)
-                                        : Color.gray.opacity(0.35)
-                                )
-                                .offset(y: 4)
-                        }
-                }
-                .buttonStyle(.plain)
-                .overlay(alignment: .top) {
-                    if activeWordIdx == idx {
-                        Text(word.gloss)
-                            .font(.caption.weight(.medium))
-                            .foregroundStyle(Color(red: 0.49, green: 0.23, blue: 0.93))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                            .shadow(color: .black.opacity(0.08), radius: 4, y: 2)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: 200)
-                            .offset(y: segmentHeight + 14)
-                            .allowsHitTesting(false)
+    @ViewBuilder
+    private func responseSectionBlock(for drill: PracticeDrill) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Your response")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(LOLTheme.textSecondary)
+                .textCase(.uppercase)
+                .kerning(0.5)
+
+            if drill.responsePhrase != drill.prompt {
+                if !currentResponseBreakdown.isEmpty {
+                    // Full phrase + translation on a backdrop, word list below.
+                    PhraseBreakdownListView(
+                        phrase: drill.responsePhrase,
+                        words: currentResponseBreakdown,
+                        isChinese: ChineseConverter.isChineseLang(lesson.phraseLang),
+                        variant: lesson.chineseVariant ?? .simplified,
+                        overallTranslation: currentResponseHint,
+                        colorScheme: .onLight
+                    )
+                } else {
+                    // Fallback: plain phrase + hint while breakdown loads.
+                    Text(drill.responsePhrase)
+                        .font(.title3.weight(.bold))
+                        .foregroundStyle(LOLTheme.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let hint = currentResponseHint, !hint.isEmpty {
+                        Text(hint)
+                            .font(.subheadline)
+                            .foregroundStyle(LOLTheme.textSecondary)
+                    }
+                    if breakdownLoading {
+                        Text("Loading breakdown…")
+                            .font(.caption)
+                            .foregroundStyle(LOLTheme.textSecondary)
                     }
                 }
+
+                // Hear how the response phrase sounds before recording.
+                SpeechButton(
+                    phrase: drill.responsePhrase,
+                    langCode: lesson.phraseLang ?? "",
+                    size: 36,
+                    colorScheme: .onLight
+                )
             }
-        }
-        .padding(.horizontal)
-        .padding(.bottom, 48)
-    }
 
-    private var segmentHeight: CGFloat { 54 }
+            // Saved response preview
+            if let url = responsePreviewURL {
+                ClipFillPlayerRepresentable(url: url)
+                    .aspectRatio(9.0 / 16.0, contentMode: .fit)
+                    .frame(maxWidth: .infinity)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .padding(.top, 4)
+                Text("Response saved ✓")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
 
-    @ViewBuilder
-    private func segmentRubyView(word: WordBreakdown, active: Bool) -> some View {
-        let pairs = PinyinHelper.rubyPairs(forDisplay: word.hanzi, wordPinyin: word.pinyin)
-        HStack(alignment: .bottom, spacing: 2) {
-            ForEach(Array(pairs.enumerated()), id: \.offset) { _, pair in
-                VStack(spacing: 4) {
-                    Text(pair.py.isEmpty ? " " : pair.py)
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(active ? Color(red: 0.49, green: 0.23, blue: 0.93) : LOLTheme.textSecondary)
-                        .frame(height: 14)
-                    Text(pair.char)
-                        .font(.system(size: 36, weight: .regular))
-                        .foregroundStyle(active ? Color(red: 0.49, green: 0.23, blue: 0.93) : LOLTheme.textPrimary)
+            Button(recordedPhrases.contains(drill.phraseIndex) ? "Re-record response" : "Record your response") {
+                videoIsPlaying = false
+                if currentResponseBreakdown.isEmpty {
+                    Task { await loadBreakdownsIfNeeded() }
                 }
+                showResponsePicker = true
             }
-        }
-    }
+            .buttonStyle(.borderedProminent)
+            .tint(LOLTheme.accent)
 
-    @ViewBuilder
-    private func drillInput(for drill: PracticeDrill) -> some View {
-        switch drill.type {
-        case .learn:
-            Text("Tap underlined words for meanings, then continue.")
-                .font(.footnote)
-                .foregroundStyle(LOLTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-        case .repeatPhrase:
-            Text("Say it out loud like they did, then check.")
-                .font(.footnote)
-                .foregroundStyle(LOLTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
-        case .respond:
-            TextField("Type your answer", text: $typedAnswer)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal)
-        case .listen:
-            listenOptions(for: drill)
-        case .blank:
-            TextField("Type what you heard", text: $typedAnswer)
-                .textFieldStyle(.roundedBorder)
-                .padding(.horizontal)
-        }
-    }
-
-    private func listenOptions(for drill: PracticeDrill) -> some View {
-        VStack(spacing: 10) {
-            ForEach(drill.options ?? [], id: \.self) { option in
-                Button {
-                    typedAnswer = option
-                } label: {
-                    Text(option)
-                        .frame(maxWidth: .infinity)
-                        .padding()
-                        .background(typedAnswer == option ? LOLTheme.accent.opacity(0.15) : LOLTheme.card)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.horizontal)
-    }
-
-    private func canCheck(_ drill: PracticeDrill) -> Bool {
-        switch drill.type {
-        case .learn, .repeatPhrase: return true
-        case .listen, .respond, .blank:
-            return !typedAnswer.trimmingCharacters(in: .whitespaces).isEmpty
-        }
-    }
-
-    private func check(_ drill: PracticeDrill) {
-        switch drill.type {
-        case .learn:
-            feedback = "Nice — now try saying it yourself."
-            advance()
-        case .repeatPhrase:
-            feedback = "Nice — say it out loud like they did."
-            advance()
-        case .listen, .respond, .blank:
-            if PracticeEngine.isCloseEnough(typedAnswer, drill.answer) {
-                feedback = drill.type == .respond ? "Nice reply!" : "Great!"
+            Button(step + 1 >= drills.count ? "Finish lesson" : "Next phrase →") {
                 advance()
-            } else {
-                feedback = "Try again — example: \(drill.answer)"
             }
+            .buttonStyle(.bordered)
+            .tint(LOLTheme.accent)
+            .disabled(!canContinue(drill))
         }
+    }
+
+    private func phraseTranslation(for drill: PracticeDrill) -> String? {
+        let idx = drill.phraseIndex
+        // Prefer AI-generated full translation fetched alongside breakdown.
+        if idx < partnerTranslations.count, let t = partnerTranslations[idx], !t.isEmpty {
+            return t
+        }
+        if let translations = lesson.translations, idx < translations.count {
+            return translations[idx]
+        }
+        if let entries = lesson.phraseEntries, idx < entries.count {
+            return entries[idx].translation
+        }
+        return nil
+    }
+
+    private func canContinue(_ drill: PracticeDrill) -> Bool {
+        recordedPhrases.contains(drill.phraseIndex) || responsePreviewURL != nil
     }
 
     private func advance() {
@@ -279,53 +319,189 @@ struct PracticeView: View {
             Task { await markComplete() }
             completed = true
         } else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                step += 1
-            }
+            step += 1
+            videoIsPlaying = true
         }
     }
 
     private func loadVideoIfNeeded(_ drill: PracticeDrill) {
-        guard let url = PracticeEngine.segmentURL(for: lesson, phraseIndex: drill.phraseIndex) else {
-            player = nil
+        let segments = lesson.segments ?? []
+        let phraseIndex = drill.phraseIndex
+        let index: Int
+        if segments.count == lesson.phrases.count {
+            index = min(phraseIndex, segments.count - 1)
+        } else if !segments.isEmpty {
+            index = min(phraseIndex, segments.count - 1)
+        } else {
+            index = 0
+        }
+
+        let segment = segments[safe: index]
+        let rawBase64 = segment?.videoBase64 ?? lesson.videoDataUrl ?? ""
+        let mime = segment?.videoMime ?? ""
+
+        if rawBase64.isEmpty {
+            videoURL = nil
+            videoUnavailable = true
             return
         }
-        player = AVPlayer(url: url)
+
+        // WebM is not supported on iOS
+        if mime.contains("webm") || rawBase64.contains("video/webm") {
+            videoURL = nil
+            videoUnavailable = true
+            return
+        }
+
+        // Strip the data URL prefix (data:video/mp4;base64,...)
+        let pureBase64: String
+        if let commaIdx = rawBase64.firstIndex(of: ",") {
+            pureBase64 = String(rawBase64[rawBase64.index(after: commaIdx)...])
+        } else {
+            pureBase64 = rawBase64
+        }
+
+        guard let data = Data(base64Encoded: pureBase64, options: .ignoreUnknownCharacters),
+              !data.isEmpty else {
+            videoURL = nil
+            videoUnavailable = true
+            return
+        }
+
+        let ext = (mime.contains("mp4") || rawBase64.contains("video/mp4")) ? "mp4" : "mov"
+        let tmpURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lesson_\(lesson.id)_seg\(index)")
+            .appendingPathExtension(ext)
+
+        do {
+            try data.write(to: tmpURL, options: Data.WritingOptions.atomic)
+            videoUnavailable = false
+            videoURL = tmpURL
+        } catch {
+            videoURL = nil
+            videoUnavailable = true
+        }
+    }
+
+    /// True when every word in the breakdown has a real English gloss.
+    /// A gloss that just repeats the hanzi (static-fallback artifact) counts as
+    /// missing — those cached breakdowns produce merged segments with wrong
+    /// definitions, so we must re-fetch them.
+    private func breakdownIsComplete(_ words: [WordBreakdown]) -> Bool {
+        guard !words.isEmpty else { return false }
+        return words.allSatisfy { w in
+            let gloss = w.gloss.trimmingCharacters(in: .whitespaces)
+            guard !gloss.isEmpty else { return false }
+            let allCJK = gloss.unicodeScalars.allSatisfy {
+                (0x4E00...0x9FFF).contains($0.value)
+                || (0x3400...0x4DBF).contains($0.value)
+                || (0xF900...0xFAFF).contains($0.value)
+            }
+            if allCJK && w.hanzi.contains(gloss) { return false }
+            return true
+        }
     }
 
     private func loadBreakdownsIfNeeded() async {
-        let entries = PracticeEngine.entries(for: lesson)
-        if entries.allSatisfy({ ($0.breakdown?.isEmpty == false) }) {
-            breakdowns = entries.compactMap { $0.breakdown }
-            return
-        }
-        breakdownLoading = true
-        defer { breakdownLoading = false }
-        do {
-            let phrases = entries.map(\.text)
-            let fetched = try await api.fetchPhraseBreakdown(
-                phrases: phrases,
-                spokenLang: lesson.phraseLang ?? appModel.spokenLanguageCode(),
-                learnerNative: lesson.glossLang ?? appModel.nativeLanguageCode(),
-                chineseVariant: lesson.chineseVariant
-            )
-            breakdowns = fetched
-            let phraseEntries = entries.enumerated().map { i, entry in
-                var e = entry
-                if i < fetched.count { e.breakdown = fetched[i] }
-                return e
-            }
-            _ = try? await api.patchLesson(id: lesson.id, fields: [
-                "phraseEntries": phraseEntries.map { entry in
-                    var dict: [String: Any] = ["text": entry.text]
-                    if let breakdown = entry.breakdown {
-                        dict["breakdown"] = breakdown.map { ["gloss": $0.gloss, "hanzi": $0.hanzi, "pinyin": $0.pinyin] }
-                    }
-                    return dict
+        let entries = PracticeEngine.senderEntries(for: lesson)
+        let builtDrills = PracticeEngine.buildDrills(for: lesson)
+
+        // Only use the cache if EVERY word in EVERY breakdown has an English gloss.
+        // If any gloss is empty the cached data came from the static-fallback path
+        // (AI call failed) and we must re-fetch with the AI.
+        let cachedBreakdowns = entries.compactMap(\.breakdown)
+        let cacheComplete = cachedBreakdowns.count == entries.count
+            && cachedBreakdowns.allSatisfy { breakdownIsComplete($0) }
+
+        if cacheComplete {
+            breakdowns = cachedBreakdowns
+            // Populate translations from lesson data since we skip the API call.
+            if partnerTranslations.allSatisfy({ $0 == nil || ($0?.isEmpty == true) }) {
+                if let ts = lesson.translations, !ts.isEmpty {
+                    partnerTranslations = ts.map { Optional($0) }
+                } else if let pe = lesson.phraseEntries, !pe.isEmpty {
+                    partnerTranslations = pe.map { $0.translation }
                 }
-            ])
-        } catch {
-            // Non-fatal
+            }
+        } else {
+            breakdownLoading = true
+            defer { breakdownLoading = false }
+            do {
+                let phrases = entries.map(\.text)
+                let result = try await api.fetchPhraseBreakdown(
+                    phrases: phrases,
+                    spokenLang: lesson.phraseLang ?? appModel.spokenLanguageCode(),
+                    learnerNative: lesson.glossLang ?? appModel.nativeLanguageCode(),
+                    chineseVariant: lesson.chineseVariant
+                )
+                breakdowns = result.breakdowns
+                if !result.phraseTranslations.isEmpty {
+                    partnerTranslations = result.phraseTranslations
+                }
+                // Only persist AI-quality breakdowns so we don't cache static
+                // fallback glosses that are decontextualized (e.g. "у" → "at/by").
+                if result.fromAI {
+                    // Persist breakdowns.
+                    let phraseEntries = entries.enumerated().map { i, entry in
+                        var e = entry
+                        if i < result.breakdowns.count { e.breakdown = result.breakdowns[i] }
+                        return e
+                    }
+                    _ = try? await api.patchLesson(id: lesson.id, fields: [
+                        "phraseEntries": phraseEntries.map { entry in
+                            var dict: [String: Any] = ["text": entry.text]
+                            if let breakdown = entry.breakdown {
+                                dict["breakdown"] = breakdown.map { ["gloss": $0.gloss, "hanzi": $0.hanzi, "pinyin": $0.pinyin] }
+                            }
+                            return dict
+                        }
+                    ])
+                    // Persist translations so the next visit (cached breakdown) also shows them.
+                    let validTranslations = result.phraseTranslations.compactMap { $0 }.filter { !$0.isEmpty }
+                    if validTranslations.count == phrases.count {
+                        _ = try? await api.patchLesson(id: lesson.id, fields: ["translations": validTranslations])
+                    }
+                }
+            } catch {
+                // Non-fatal — fall back to lesson.translations if available.
+                if let ts = lesson.translations, !ts.isEmpty {
+                    partnerTranslations = ts.map { Optional($0) }
+                } else if let pe = lesson.phraseEntries, !pe.isEmpty {
+                    partnerTranslations = pe.map { $0.translation }
+                }
+            }
+        }
+
+        // Fetch response breakdowns. Re-fetch if: empty, any word missing gloss,
+        // OR the previous result came from the static fallback (not AI).
+        let responsePhrases = builtDrills.map(\.responsePhrase)
+        let promptPhrases = builtDrills.map(\.prompt)
+        let hasDistinctResponse = zip(responsePhrases, promptPhrases).contains { $0 != $1 }
+        let responseCacheStale = responseBreakdowns.isEmpty
+            || responseBreakdowns.contains { !breakdownIsComplete($0) }
+        if hasDistinctResponse && responseCacheStale {
+            do {
+                let result = try await api.fetchPhraseBreakdown(
+                    phrases: responsePhrases,
+                    spokenLang: lesson.phraseLang ?? appModel.spokenLanguageCode(),
+                    learnerNative: lesson.glossLang ?? appModel.nativeLanguageCode(),
+                    chineseVariant: lesson.chineseVariant
+                )
+                if !result.breakdowns.isEmpty { responseBreakdowns = result.breakdowns }
+                if !result.phraseTranslations.isEmpty {
+                    responseTranslations = result.phraseTranslations
+                } else {
+                    // Fall back to partnerLineHint from the phrase entries when AI has no translation.
+                    responseTranslations = builtDrills.map { drill in
+                        lesson.phraseEntries?[safe: drill.phraseIndex]?.partnerLineHint
+                    }
+                }
+            } catch {
+                // Non-fatal — populate from stored hints if available.
+                responseTranslations = builtDrills.map { drill in
+                    lesson.phraseEntries?[safe: drill.phraseIndex]?.partnerLineHint
+                }
+            }
         }
     }
 
@@ -349,12 +525,37 @@ struct PracticeView: View {
     }
 
     private func phraseSummaryCard(phrase: String, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(phrase).font(.headline)
-            if let translations = lesson.translations, index < translations.count {
-                Text(translations[index])
-                    .font(.subheadline)
+        // Build romanized pronunciation by joining the pinyin of each word segment.
+        let pronunciation: String = {
+            guard index < breakdowns.count else { return "" }
+            return breakdowns[index]
+                .map(\.pinyin)
+                .filter { !$0.isEmpty }
+                .joined(separator: " ")
+        }()
+        // Full English translation — prefer the AI-fetched one, then lesson store.
+        let translation: String? = {
+            if index < partnerTranslations.count,
+               let t = partnerTranslations[index], !t.isEmpty { return t }
+            if let ts = lesson.translations, index < ts.count { return ts[index] }
+            if let entries = lesson.phraseEntries, index < entries.count {
+                return entries[index].translation
+            }
+            return nil
+        }()
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(phrase)
+                .font(.headline)
+                .foregroundStyle(LOLTheme.textPrimary)
+            if !pronunciation.isEmpty {
+                Text(pronunciation)
+                    .font(.subheadline.italic())
                     .foregroundStyle(LOLTheme.textSecondary)
+            }
+            if let translation {
+                Text(translation)
+                    .font(.subheadline)
+                    .foregroundStyle(Color(red: 0.36, green: 0.30, blue: 0.54))
             }
         }
         .padding()
@@ -387,17 +588,20 @@ struct PracticeView: View {
 }
 
 enum PracticeDrillType {
-    case learn, repeatPhrase, respond, listen, blank
+    case speak
 }
 
 struct PracticeDrill {
     let type: PracticeDrillType
+    /// What the partner said on camera (sender prompt).
     let prompt: String
-    let answer: String
+    /// What the practicing partner should say back.
+    let responsePhrase: String
     let title: String
     let phraseIndex: Int
-    var options: [String]?
     var promptContext: String?
+
+    var answer: String { prompt }
 }
 
 enum PracticeEngine {
@@ -419,7 +623,8 @@ enum PracticeEngine {
                     breakdown: nil,
                     chineseVariant: nil,
                     turnRole: turnRole,
-                    promptContext: turnRole == .learner && i > 0 ? source[i - 1] : nil
+                    promptContext: turnRole == .learner && i > 0 ? source[i - 1] : nil,
+                    partnerLine: nil
                 )
             }
         }
@@ -437,54 +642,52 @@ enum PracticeEngine {
                 breakdown: entry.breakdown,
                 chineseVariant: entry.chineseVariant,
                 turnRole: turnRole,
-                promptContext: entry.promptContext ?? (turnRole == .learner ? prev : nil)
+                promptContext: entry.promptContext ?? (turnRole == .learner ? prev : nil),
+                partnerLine: entry.partnerLine
             )
         }
     }
 
-    static func practiceType(for role: ConversationRole) -> PracticeDrillType {
-        role == .teacher ? .respond : .repeatPhrase
+    static func senderEntries(for lesson: Lesson) -> [PhraseEntry] {
+        let all = entries(for: lesson)
+        let senderOnly = all.filter { $0.turnRole != .learner }
+        let pick: [PhraseEntry]
+        if senderOnly.count >= min(4, all.count) {
+            pick = Array(senderOnly.prefix(4))
+        } else {
+            pick = stride(from: 0, to: all.count, by: 2).prefix(4).map { all[$0] }
+        }
+
+        return pick.map { entry in
+            if let line = entry.partnerLine?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !line.isEmpty {
+                return entry
+            }
+            guard let idx = all.firstIndex(of: entry) else { return entry }
+            let next = all[safe: idx + 1]
+            if next?.turnRole == .learner, let text = next?.text {
+                var copy = entry
+                copy.partnerLine = text
+                return copy
+            }
+            return entry
+        }
     }
 
     static func buildDrills(for lesson: Lesson) -> [PracticeDrill] {
-        let entries = entries(for: lesson)
-        var drills: [PracticeDrill] = []
-
-        for (index, entry) in entries.enumerated() {
-            let role = entry.turnRole
-                ?? lesson.conversationRoles?[safe: index]
-                ?? (index % 2 == 0 ? ConversationRole.teacher : .learner)
-
-            drills.append(PracticeDrill(
-                type: .learn,
+        let entries = senderEntries(for: lesson)
+        return entries.enumerated().map { index, entry in
+            let response = entry.partnerLine?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let responsePhrase = (response?.isEmpty == false) ? response! : entry.text
+            return PracticeDrill(
+                type: .speak,
                 prompt: entry.text,
-                answer: entry.text,
-                title: "Learn phrase \(index + 1) of \(entries.count)",
+                responsePhrase: responsePhrase,
+                title: "Phrase \(index + 1) of \(entries.count)",
                 phraseIndex: index,
                 promptContext: entry.promptContext
-            ))
-            let practiceType = practiceType(for: role)
-            drills.append(PracticeDrill(
-                type: practiceType,
-                prompt: entry.text,
-                answer: entry.text,
-                title: practiceType == .respond
-                    ? "Answer phrase \(index + 1) of \(entries.count)"
-                    : "Repeat phrase \(index + 1) of \(entries.count)",
-                phraseIndex: index,
-                promptContext: entry.promptContext
-            ))
+            )
         }
-
-        return drills
-    }
-
-    static func isCloseEnough(_ input: String, _ target: String) -> Bool {
-        let a = normalize(input)
-        let b = normalize(target)
-        if a == b { return true }
-        if a.contains(b) || b.contains(a) { return true }
-        return levenshtein(a, b) <= max(2, b.count / 4)
     }
 
     static func segmentURL(for lesson: Lesson, phraseIndex: Int) -> URL? {
@@ -497,45 +700,17 @@ enum PracticeEngine {
         } else {
             index = 0
         }
+
         let base64 = segments[safe: index]?.videoBase64 ?? lesson.videoDataUrl
-        return localVideoURL(from: base64, lessonId: "\(lesson.id)-\(phraseIndex)")
-    }
-
-    private static func normalize(_ s: String) -> String {
-        s.lowercased()
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .joined()
-    }
-
-    private static func levenshtein(_ a: String, _ b: String) -> Int {
-        let a = Array(a), b = Array(b)
-        var dist = Array(repeating: Array(repeating: 0, count: b.count + 1), count: a.count + 1)
-        for i in 0...a.count { dist[i][0] = i }
-        for j in 0...b.count { dist[0][j] = j }
-        for i in 1...a.count {
-            for j in 1...b.count {
-                dist[i][j] = min(
-                    dist[i - 1][j] + 1,
-                    dist[i][j - 1] + 1,
-                    dist[i - 1][j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1)
-                )
-            }
+        let mime = segments[safe: index]?.videoMime ?? ""
+        if mime.contains("webm") || (base64?.contains("video/webm") == true) {
+            return nil
         }
-        return dist[a.count][b.count]
-    }
 
-    private static func localVideoURL(from base64: String?, lessonId: String) -> URL? {
-        guard let base64 else { return nil }
-        let raw: String
-        if base64.hasPrefix("data:"), let comma = base64.firstIndex(of: ",") {
-            raw = String(base64[base64.index(after: comma)...])
-        } else {
-            raw = base64
-        }
-        guard let data = Data(base64Encoded: raw) else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(lessonId)-practice.mov")
-        try? data.write(to: url)
-        return url
+        return URL(
+            string: "/api/lessons/\(lesson.id)/video?segment=\(index)",
+            relativeTo: AppConfig.resolvedAPIBase
+        )
     }
 }
 

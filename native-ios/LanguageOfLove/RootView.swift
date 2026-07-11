@@ -15,7 +15,10 @@ struct RootView: View {
         .onAppear {
             if session.coupleState != nil {
                 appModel.startPartnerPolling()
-                Task { await appModel.refreshLessons() }
+                Task {
+                    await appModel.refreshCoupleSession()
+                    await appModel.refreshLessons()
+                }
             }
         }
         .onChange(of: session.coupleState?.memberId) { _, newValue in
@@ -24,6 +27,7 @@ struct RootView: View {
                 Task { await appModel.refreshLessons() }
             } else {
                 appModel.stopPartnerPolling()
+                appModel.clearLessons()
             }
         }
     }

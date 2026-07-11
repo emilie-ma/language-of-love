@@ -8,7 +8,8 @@ struct OnboardingView: View {
     }
 
     enum Field: Hashable {
-        case name, email, partnerEmail, inviteCode
+        case name, email, partnerName, partnerEmail, inviteCode,
+             signInName, signInCode
     }
 
     @EnvironmentObject private var session: SessionStore
@@ -21,7 +22,12 @@ struct OnboardingView: View {
     @State private var speaks = "en"
     @State private var learning = "es"
     @State private var partnerEmail = ""
+    @State private var partnerName = ""
     @State private var inviteCode = ""
+
+    // Re-login form state (name + code)
+    @State private var signInName = ""
+    @State private var signInCode = ""
 
     @State private var loading = false
     @State private var error: String?
@@ -29,7 +35,6 @@ struct OnboardingView: View {
     @State private var copiedCode = false
     @State private var emailStatus: EmailStatus = .idle
     @State private var emailError: String?
-    @State private var signInMessage: String?
 
     private enum EmailStatus {
         case idle, sending, sent, manual, error
@@ -54,7 +59,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - Layout (inspired curved card)
+    // MARK: - Layout
 
     private var mainFormLayout: some View {
         VStack(spacing: 0) {
@@ -77,35 +82,47 @@ struct OnboardingView: View {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             mode = .signIn
                             error = nil
-                            signInMessage = nil
+                            signInName = ""
+                            signInCode = ""
                         }
                     } label: {
-                        Text("Welcome back — sign in with email")
+                        Text("Signing back in?")
                             .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(LOLTheme.textSecondary)
                             .underline()
                     }
                     .padding(.bottom, 16)
 
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 28) {
-                            stepHeader
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 28) {
+                                stepDots
 
-                            if let error {
-                                Text(error)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.red)
+                                if let error {
+                                    Text(error)
+                                        .font(.subheadline)
+                                        .foregroundStyle(.red)
+                                        .id("error")
+                                }
+
+                                formFields
+                                    .id("\(kind.rawValue)-\(step)")
+
+                                primaryButton
+                                    .padding(.top, 8)
+                                    .padding(.bottom, 32)
+                                    .id("submit")
                             }
-
-                            formFields
-
-                            primaryButton
-                                .padding(.top, 8)
-                                .padding(.bottom, 32)
+                            .padding(.horizontal, horizontalPadding)
                         }
-                        .padding(.horizontal, horizontalPadding)
+                        .scrollDismissesKeyboard(.interactively)
+                        .onChange(of: focusedField) { _, focused in
+                            guard let focused else { return }
+                            withAnimation(.easeOut(duration: 0.28)) {
+                                proxy.scrollTo(focused, anchor: .center)
+                            }
+                        }
                     }
-                    .scrollDismissesKeyboard(.interactively)
                 }
             }
             .frame(maxHeight: .infinity)
@@ -154,49 +171,16 @@ struct OnboardingView: View {
         .clipShape(Capsule())
     }
 
-    private var stepHeader: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if kind == .start {
-                HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Capsule()
-                            .fill(i <= step ? LOLTheme.accent : Color.gray.opacity(0.2))
-                            .frame(width: i == step ? 28 : 18, height: 4)
-                    }
+    @ViewBuilder
+    private var stepDots: some View {
+        if kind == .start {
+            HStack(spacing: 6) {
+                ForEach(0..<3, id: \.self) { i in
+                    Capsule()
+                        .fill(i <= step ? LOLTheme.accent : Color.gray.opacity(0.2))
+                        .frame(width: i == step ? 28 : 18, height: 4)
                 }
-                .padding(.bottom, 4)
             }
-
-            Text(stepTitle)
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(LOLTheme.textPrimary)
-
-            if !stepSubtitle.isEmpty {
-                Text(stepSubtitle)
-                    .font(.system(size: 15))
-                    .foregroundStyle(LOLTheme.textSecondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var stepTitle: String {
-        if kind == .join { return "Join partner" }
-        switch step {
-        case 0: return "About you"
-        case 1: return "Languages"
-        default: return "Your partner"
-        }
-    }
-
-    private var stepSubtitle: String {
-        if kind == .join {
-            return "Enter the 6-character invite code your partner shared."
-        }
-        switch step {
-        case 0: return "We'll use this to set up your couple space."
-        case 1: return ""
-        default: return "We'll email your partner their invite code."
         }
     }
 
@@ -209,53 +193,75 @@ struct OnboardingView: View {
         }
     }
 
+    // MARK: - Start flow  (step 0 = you, step 1 = partner, step 2 = languages)
+
     @ViewBuilder
     private var startForm: some View {
         switch step {
         case 0:
-            UnderlineField(title: "Name", placeholder: "Your name", text: $name, focus: $focusedField, equals: .name)
+            // About you
+            UnderlineField(title: "Your first name", placeholder: "Your name", text: $name, focus: $focusedField, equals: .name)
                 .textContentType(.name)
                 .submitLabel(.next)
                 .onSubmit { focusedField = .email }
+                .id(Field.name)
 
-            UnderlineField(title: "Email", placeholder: "you@example.com", text: $email, focus: $focusedField, equals: .email)
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.done)
-        case 1:
-            LanguagePickerRow(label: "I'm teaching", selection: $speaks, otherSelection: $learning)
-
-            LanguagePickerRow(label: "I'm learning", selection: $learning, otherSelection: $speaks)
-        default:
             UnderlineField(title: "Your email", placeholder: "you@example.com", text: $email, focus: $focusedField, equals: .email)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.done)
+                .id(Field.email)
+
+        case 1:
+            // Your partner
+            UnderlineField(title: "Partner's first name", placeholder: "Their name", text: $partnerName, focus: $focusedField, equals: .partnerName)
+                .textContentType(.name)
+                .submitLabel(.next)
+                .onSubmit { focusedField = .partnerEmail }
+                .id(Field.partnerName)
 
             UnderlineField(title: "Partner's email", placeholder: "partner@example.com", text: $partnerEmail, focus: $focusedField, equals: .partnerEmail)
                 .textContentType(.emailAddress)
                 .keyboardType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.done)
+                .id(Field.partnerEmail)
+
+        case 2:
+            // Languages
+            LanguagePickerRow(label: "I'm teaching", selection: $speaks, otherSelection: $learning)
+
+            LanguagePickerRow(label: "I'm learning", selection: $learning, otherSelection: $speaks)
+
+        default:
+            EmptyView()
         }
     }
 
+    // MARK: - Join flow (name + code only — no email)
+
     private var joinForm: some View {
         VStack(spacing: 28) {
-            UnderlineField(title: "Name", placeholder: "Your name", text: $name, focus: $focusedField, equals: .name)
+            UnderlineField(title: "Your first name", placeholder: "Your name", text: $name, focus: $focusedField, equals: .name)
                 .textContentType(.name)
+                .submitLabel(.next)
+                .onSubmit { focusedField = .inviteCode }
+                .id(Field.name)
 
-            UnderlineField(title: "Invite code", placeholder: "6 characters", text: $inviteCode, focus: $focusedField, equals: .inviteCode)
+            UnderlineField(title: "Couple code", placeholder: "6 characters", text: $inviteCode, focus: $focusedField, equals: .inviteCode)
                 .textInputAutocapitalization(.characters)
                 .autocorrectionDisabled()
                 .onChange(of: inviteCode) { _, new in
                     inviteCode = String(new.uppercased().prefix(6))
                 }
+                .id(Field.inviteCode)
         }
     }
+
+    // MARK: - Buttons
 
     private var primaryButton: some View {
         VStack(spacing: 14) {
@@ -289,86 +295,121 @@ struct OnboardingView: View {
         }
     }
 
+    // MARK: - Sign-in screen (name + couple code)
+
     private var signInScreen: some View {
         VStack(spacing: 0) {
             topBranding
                 .padding(.top, 48)
                 .padding(.bottom, 32)
 
-            VStack(alignment: .leading, spacing: 24) {
-                Button {
-                    mode = .form
-                    signInMessage = nil
-                    error = nil
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
+            ZStack(alignment: .top) {
+                CurvedFormPanel()
+                    .fill(LOLTheme.card)
+                    .shadow(color: .black.opacity(0.07), radius: 24, y: -4)
+
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) {
+                            Button {
+                                mode = .form
+                                error = nil
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "chevron.left")
+                                    Text("Back")
+                                }
+                                .font(.system(size: 15))
+                                .foregroundStyle(LOLTheme.textSecondary)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 32)
+
+                            Text("Signing back in")
+                                .font(.system(size: 24, weight: .bold))
+                                .foregroundStyle(LOLTheme.textPrimary)
+
+                            Text("Enter your first name and your couple code. Your name tells the app which side of the pair you are.")
+                                .font(.system(size: 15))
+                                .foregroundStyle(LOLTheme.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            UnderlineField(
+                                title: "Your first name",
+                                placeholder: "Your name",
+                                text: $signInName,
+                                focus: $focusedField,
+                                equals: .signInName
+                            )
+                            .textContentType(.name)
+                            .submitLabel(.next)
+                            .onSubmit { focusedField = .signInCode }
+                            .id(Field.signInName)
+
+                            UnderlineField(
+                                title: "Couple code",
+                                placeholder: "6 characters",
+                                text: $signInCode,
+                                focus: $focusedField,
+                                equals: .signInCode
+                            )
+                            .textInputAutocapitalization(.characters)
+                            .autocorrectionDisabled()
+                            .onChange(of: signInCode) { _, new in
+                                signInCode = String(new.uppercased().prefix(6))
+                            }
+                            .id(Field.signInCode)
+
+                            if let error {
+                                Text(error)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.red)
+                                    .id("error")
+                            }
+
+                            Button {
+                                Task { await submitSignInByCode() }
+                            } label: {
+                                Group {
+                                    if loading {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Text("Sign in")
+                                            .font(.system(size: 17, weight: .semibold))
+                                    }
+                                }
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 18)
+                                .background(canSignIn ? LOLTheme.accent : LOLTheme.accent.opacity(0.4))
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!canSignIn || loading)
+                            .padding(.bottom, 40)
+                        }
+                        .padding(.horizontal, horizontalPadding)
                     }
-                    .font(.system(size: 15))
-                    .foregroundStyle(LOLTheme.textSecondary)
-                }
-                .buttonStyle(.plain)
-
-                Text("Welcome back")
-                    .font(.system(size: 28, weight: .bold))
-                    .foregroundStyle(LOLTheme.textPrimary)
-
-                Text("Same email as onboarding — no password. Log out anytime, then sign back in here. For fresh test couples, use Gmail +tags (you+starter@gmail.com).")
-                    .font(.system(size: 15))
-                    .foregroundStyle(LOLTheme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                UnderlineField(
-                    title: "Email",
-                    placeholder: "you@example.com",
-                    text: $email,
-                    focus: $focusedField,
-                    equals: .email
-                )
-                .textContentType(.emailAddress)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-
-                if let signInMessage {
-                    Text(signInMessage)
-                        .font(.system(size: 15))
-                        .foregroundStyle(signInMessage.contains("error") || signInMessage.contains("Could not") ? .red : LOLTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                if let error {
-                    Text(error)
-                        .font(.subheadline)
-                        .foregroundStyle(.red)
-                }
-
-                Button {
-                    Task { await submitSignIn() }
-                } label: {
-                    Group {
-                        if loading {
-                            ProgressView().tint(.white)
-                        } else {
-                            Text("Email me a link")
-                                .font(.system(size: 17, weight: .semibold))
+                    .scrollDismissesKeyboard(.interactively)
+                    .onChange(of: focusedField) { _, focused in
+                        guard let focused else { return }
+                        withAnimation(.easeOut(duration: 0.28)) {
+                            proxy.scrollTo(focused, anchor: .center)
                         }
                     }
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 18)
-                    .background(isValidEmail(email) ? LOLTheme.accent : LOLTheme.accent.opacity(0.4))
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
-                .disabled(!isValidEmail(email) || loading)
             }
-            .padding(.horizontal, horizontalPadding)
-
-            Spacer()
+            .frame(maxHeight: .infinity)
         }
+        .ignoresSafeArea(edges: .bottom)
     }
+
+    private var canSignIn: Bool {
+        !signInName.trimmingCharacters(in: .whitespaces).isEmpty
+            && signInCode.trimmingCharacters(in: .whitespaces).count == 6
+    }
+
+    // MARK: - Invite success screen
 
     private var inviteSuccess: some View {
         VStack(spacing: 0) {
@@ -466,8 +507,8 @@ struct OnboardingView: View {
         }
         switch step {
         case 0: return !name.trimmingCharacters(in: .whitespaces).isEmpty && isValidEmail(email)
-        case 1: return !learning.isEmpty && learning != speaks
-        default: return isValidEmail(email) && isValidEmail(partnerEmail)
+        case 1: return !partnerName.trimmingCharacters(in: .whitespaces).isEmpty && isValidEmail(partnerEmail)
+        default: return !learning.isEmpty && learning != speaks
         }
     }
 
@@ -520,6 +561,7 @@ struct OnboardingView: View {
                 email: myEmail,
                 speaks: speaks,
                 learning: learning,
+                partnerName: partnerName.trimmingCharacters(in: .whitespaces),
                 partnerEmail: partner
             )
             session.save(UserCoupleState(memberId: res.memberId, session: res.session), inviteToken: res.inviteToken)
@@ -562,22 +604,23 @@ struct OnboardingView: View {
         }
     }
 
-    private func submitSignIn() async {
-        guard isValidEmail(email) else {
-            error = "Enter a valid email address."
-            return
-        }
+    private func submitSignInByCode() async {
+        let trimmedName = signInName.trimmingCharacters(in: .whitespaces)
+        let trimmedCode = signInCode.uppercased()
+        guard !trimmedName.isEmpty, trimmedCode.count == 6 else { return }
         loading = true
         error = nil
-        signInMessage = nil
         defer { loading = false }
         do {
-            let res = try await api.sendSignInLink(email: email.trimmingCharacters(in: .whitespaces))
-            var msg = res.message ?? "If we found an account for that email, a sign-in link is on its way."
-            if let preview = res.previewLink, !preview.isEmpty {
-                msg += "\n\nDev link:\n\(preview)"
+            let res = try await api.joinCouple(code: trimmedCode, name: trimmedName)
+            session.save(
+                UserCoupleState(memberId: res.memberId, session: res.session),
+                inviteToken: res.inviteToken
+            )
+            if let member = session.currentMember {
+                session.syncChineseVariant(forLanguageCode: member.speaks)
+                session.syncChineseVariant(forLanguageCode: member.learning)
             }
-            signInMessage = msg
         } catch {
             self.error = error.localizedDescription
         }
@@ -589,8 +632,7 @@ struct OnboardingView: View {
         do {
             let res = try await api.joinCouple(
                 code: inviteCode.uppercased(),
-                name: name.trimmingCharacters(in: .whitespaces),
-                inviteToken: nil
+                name: name.trimmingCharacters(in: .whitespaces)
             )
             session.save(
                 UserCoupleState(memberId: res.memberId, session: res.session),
@@ -608,7 +650,6 @@ struct OnboardingView: View {
 
 // MARK: - Components
 
-/// Curved top edge on the form panel (matches login-screen inspiration).
 struct CurvedFormPanel: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()

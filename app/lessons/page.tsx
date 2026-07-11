@@ -5,11 +5,15 @@ import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import AppShell from "../components/AppShell";
 import CoupleGuard from "../components/CoupleGuard";
+import { AppIcon, Trash2 } from "../components/AppIcons";
 import { JournalCard, JournalRow } from "../components/JournalCard";
 import {
+  getDefaultSpokenLang,
   getMember,
   getPartner,
   mergeLessons,
+  reconcileSentLessonCount,
+  removeLesson,
 } from "@/lib/couple-client";
 import { inboxLessons } from "@/lib/lesson-utils";
 import { useCouple } from "@/lib/hooks";
@@ -56,6 +60,8 @@ function LessonsContent() {
   const searchParams = useSearchParams();
   const [lessons, setLessons] = useState<Lesson[]>([]);
   const [sentToast, setSentToast] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
   const me = state ? getMember(state) : null;
   const partner = state ? getPartner(state) : null;
@@ -74,6 +80,7 @@ function LessonsContent() {
 
   const refreshLessons = useCallback(async () => {
     if (!state) return;
+    setLoading(true);
     try {
       const res = await fetch(
         `/api/lessons?coupleId=${state.session.coupleId}&memberId=${encodeURIComponent(state.memberId)}`,
@@ -81,18 +88,55 @@ function LessonsContent() {
       const data = await res.json();
       const merged = mergeLessons(state.session.coupleId, data.lessons ?? []);
       setLessons(inboxLessons(merged, state));
-    } catch {
-      const merged = mergeLessons(state.session.coupleId, []);
-      setLessons(inboxLessons(merged, state));
+      setErrorMessage(null);
+      if (me) {
+        reconcileSentLessonCount(
+          state.session.coupleId,
+          state.memberId,
+          getDefaultSpokenLang(state),
+          merged,
+        );
+      }
+    } catch (e) {
+      const cached = mergeLessons(state.session.coupleId, []);
+      const inbox = inboxLessons(cached, state);
+      if (inbox.length) setLessons(inbox);
+      setErrorMessage(
+        e instanceof Error ? e.message : "Couldn't load lessons",
+      );
+    } finally {
+      setLoading(false);
     }
-  }, [state]);
+  }, [state, me]);
+
+  const deleteLesson = useCallback(
+    async (lessonId: string) => {
+      if (!state) return;
+      setLessons((prev) => prev.filter((l) => l.id !== lessonId));
+      setErrorMessage(null);
+      removeLesson(state.session.coupleId, lessonId);
+      try {
+        await fetch(
+          `/api/lessons/${encodeURIComponent(lessonId)}?coupleId=${encodeURIComponent(state.session.coupleId)}`,
+          { method: "DELETE" },
+        );
+      } catch {
+        // best-effort — already removed from local cache
+      }
+    },
+    [state],
+  );
 
   useEffect(() => {
-    refreshLessons();
+    void refreshLessons();
+    const onFocus = () => void refreshLessons();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [refreshLessons]);
 
   const groups = useMemo(() => groupByDay(lessons), [lessons]);
-  const firstGroupLabel = groups[0]?.label ?? "Today";
+  const pageTitle =
+    lessons.length === 0 ? "Lessons" : (groups[0]?.label ?? "Lessons");
 
   if (!state || !me) return null;
 
@@ -106,14 +150,28 @@ function LessonsContent() {
         )}
         <div className="journal-header">
           <div className="journal-eyebrow">Lessons</div>
-          <h1 className="journal-title">{firstGroupLabel}</h1>
+          <h1 className="journal-title">{pageTitle}</h1>
         </div>
 
-        {lessons.length === 0 ? (
-          <p className="journal-empty">
-            When {partner?.name ?? "your partner"} sends you a lesson, it&apos;ll
-            show up here for you to practice.
-          </p>
+        {lessons.length === 0 && !loading ? (
+          errorMessage ? (
+            <div className="journal-empty journal-error">
+              <p className="journal-error-title">Couldn&apos;t load lessons</p>
+              <p>{errorMessage}</p>
+              <button
+                type="button"
+                className="journal-retry-btn"
+                onClick={() => void refreshLessons()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : (
+            <p className="journal-empty">
+              Lessons from {partner?.name ?? "your partner"} will show up here
+              when they send one for you to practice.
+            </p>
+          )
         ) : (
           groups.map((group, gi) => (
             <section key={group.label}>
@@ -123,12 +181,22 @@ function LessonsContent() {
               <div className="journal-timeline">
                 {group.items.map((l) => (
                   <JournalRow key={l.id} lesson={l}>
-                    <JournalCard
-                      lesson={l}
-                      role="recipient"
-                      displayName={`From ${l.createdBy}`}
-                      href={`/practice/${l.id}`}
-                    />
+                    <div className="journal-row-actions">
+                      <JournalCard
+                        lesson={l}
+                        role="recipient"
+                        displayName={`From ${l.createdBy}`}
+                        href={`/practice/${l.id}`}
+                      />
+                      <button
+                        type="button"
+                        className="journal-delete-btn"
+                        aria-label="Delete lesson"
+                        onClick={() => void deleteLesson(l.id)}
+                      >
+                        <AppIcon icon={Trash2} size={18} className="app-icon-muted" />
+                      </button>
+                    </div>
                   </JournalRow>
                 ))}
               </div>

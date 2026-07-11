@@ -8,7 +8,8 @@ import {
   senderPracticeStatus,
 } from "@/lib/lesson-utils";
 import { getLessonProgress } from "@/lib/couple-client";
-import type { Lesson } from "@/lib/types";
+import { segmentLikelyPlayable } from "@/lib/segment-video";
+import type { Lesson, LessonSegment } from "@/lib/types";
 
 export type JournalCardRole = "author" | "recipient";
 
@@ -41,8 +42,19 @@ export function JournalCard({
 }: JournalCardProps) {
   const excerpt = lessonExcerpt(lesson);
   const target = href ?? `/practice/${lesson.id}`;
+  const thumbSegment: LessonSegment | null =
+    lesson.segments?.[0] ??
+    (lesson.videoDataUrl
+      ? {
+          id: "legacy",
+          videoBase64: lesson.videoDataUrl,
+          durationMs: lesson.durationMs ?? 0,
+        }
+      : null);
   const thumbSrc =
-    lesson.segments?.[0]?.videoBase64 ?? lesson.videoDataUrl ?? null;
+    thumbSegment && segmentLikelyPlayable(thumbSegment)
+      ? `/api/lessons/${encodeURIComponent(lesson.id)}/video?segment=0`
+      : null;
   const diaryWhen = formatDiaryTime(lesson.createdAt);
   const headline = `${displayName} · ${diaryWhen}`;
 
@@ -87,7 +99,7 @@ export function JournalCard({
         {thumbSrc ? (
           <div className="journal-thumb journal-thumb-inline">
             <video
-              src={`${thumbSrc}#t=0.1`}
+              src={thumbSrc}
               muted
               playsInline
               preload="metadata"

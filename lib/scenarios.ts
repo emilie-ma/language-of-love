@@ -11,6 +11,39 @@ export interface Scenario {
 
 export const SCENARIOS: readonly Scenario[] = [
   {
+    id: "basics-date",
+    label: "First words",
+    chip: "First words",
+    promptHint:
+      "very first lesson — hello, nice to meet you, simple date-style greetings only, 2–5 words per line",
+  },
+  {
+    id: "basics-hello",
+    label: "Hello & goodbye",
+    chip: "Hello",
+    promptHint: "basic greetings — hi, goodbye, see you, 2–5 words per line",
+  },
+  {
+    id: "basics-polite",
+    label: "Please & thank you",
+    chip: "Polite",
+    promptHint: "please, thank you, sorry, yes, no — 2–6 words per line",
+  },
+  {
+    id: "basics-feelings",
+    label: "How are you?",
+    chip: "Feelings",
+    promptHint:
+      "simple feelings — good, tired, happy, hungry — short check-ins, 3–7 words",
+  },
+  {
+    id: "basics-daily",
+    label: "Daily basics",
+    chip: "Daily",
+    promptHint:
+      "water, food, sleep, today — one simple idea per line, 3–8 words, no long food lists",
+  },
+  {
     id: "vacation",
     label: "Vacation & travel",
     chip: "Vacation",

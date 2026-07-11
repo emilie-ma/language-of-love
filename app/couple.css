@@ -58,6 +58,197 @@
   margin: 8px 20px 0;
 }
 
+.profile-logout-btn:hover {
+  background: #fff5f4;
+}
+
+/* Profile sheet — shared across lessons, practice, record */
+.app-profile-fab {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  right: 16px;
+  z-index: 40;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+}
+.app-profile-fab:hover {
+  background: #fff;
+}
+.app-profile-sheet-host {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+.app-profile-sheet-host .cam-sheet {
+  position: fixed;
+}
+.profile-sheet-card {
+  max-width: 400px;
+}
+.profile-sheet-user {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+.profile-sheet-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(224, 122, 95, 0.85);
+  color: white;
+  font-weight: 600;
+  font-size: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.profile-sheet-name {
+  font-weight: 600;
+  font-size: 17px;
+  color: var(--text-primary, #1c1c1e);
+}
+.profile-sheet-role {
+  font-size: 13px;
+  color: var(--text-muted, #6e6e73);
+}
+.profile-sheet-code-block {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--surface-muted, #ebebed);
+  border: 1px solid var(--border, #e5dfd4);
+}
+.profile-sheet-code-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted, #6e6e73);
+  margin-bottom: 8px;
+}
+.profile-sheet-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.profile-sheet-code {
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  color: var(--text-primary, #1c1c1e);
+}
+.profile-sheet-copy {
+  appearance: none;
+  border: none;
+  background: rgba(255, 255, 255, 0.85);
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.profile-sheet-copy:hover {
+  background: #fff;
+}
+.profile-sheet-code-hint {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-muted, #6e6e73);
+  margin: 10px 0 0;
+}
+.profile-sheet-hint {
+  font-size: 14px;
+  color: var(--text-muted, #6e6e73);
+  line-height: 1.45;
+  margin: 0 0 20px;
+}
+.profile-logout-btn {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #e5dfd4;
+  background: #fff;
+  color: #c0392b;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.profile-logout-btn:hover {
+  background: #fff5f4;
+}
+.cam-sheet {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(10, 5, 10, 0.55);
+  backdrop-filter: blur(10px);
+  padding: 24px 14px max(24px, env(safe-area-inset-bottom));
+}
+.cam-sheet-card {
+  background: var(--bg-journal, #F4F2EE);
+  color: var(--text-primary);
+  width: 100%;
+  max-width: 460px;
+  padding: 18px 20px 22px;
+  border-radius: 24px;
+  animation: profile-sheet-up 0.3s ease both;
+}
+@keyframes profile-sheet-up {
+  from { transform: translateY(40px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+.cam-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.cam-sheet-title {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.3px;
+  color: var(--text-primary, #15110D);
+}
+.cam-sheet-close {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 18px;
+  color: var(--text-muted, #7A5E52);
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.cam-sheet-close:hover { background: rgba(20, 14, 8, 0.06); }
+
 .invite-box {
   margin: 16px 20px;
   padding: 16px;

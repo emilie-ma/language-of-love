@@ -1,26 +1,36 @@
 /* Camera-first /record screen — full-bleed Snapchat-style UI */
 
 .cam-page {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh;
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
   background: #000;
   overflow: hidden;
   font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
   text-transform: lowercase;
   color: white;
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: stretch;
+}
+
+/* Legacy full-screen fallback (loading state outside AppShell layout) */
+.cam-page.cam-loading {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
   align-items: center;
-  justify-content: center;
 }
 
 .cam-phone-frame {
   position: relative;
   width: 100%;
-  height: 100%;
+  flex: 1 1 auto;
+  min-height: 320px;
   max-width: 480px;
+  margin: 0 auto;
   overflow: hidden;
   isolation: isolate;
   background: #050505;
@@ -28,10 +38,11 @@
 
 @media (min-width: 720px) {
   .cam-phone-frame {
-    height: min(100dvh - 32px, 920px);
+    max-height: min(calc(100dvh - 88px), 920px);
     aspect-ratio: 9 / 16;
     border-radius: 24px;
     box-shadow: 0 24px 60px rgba(255, 100, 130, 0.18);
+    flex: 0 1 auto;
   }
 }
 
@@ -41,10 +52,20 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  /* Mirror so the user feels they're looking in a mirror, like Snapchat */
+  /* Mirror live preview only — playback shows what was recorded */
   transform: scaleX(-1);
   z-index: 1;
   background: #050505;
+}
+
+.cam-video-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cam-video-playback {
+  transform: none;
+  z-index: 2;
 }
 
 /* TOP BAR */
@@ -218,6 +239,14 @@
 .cam-invite-chip code {
   color: #fff;
 }
+.cam-couple-code-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.75;
+  margin-right: 6px;
+}
 .cam-invite-chip button {
   background: rgba(255, 255, 255, 0.14);
   color: #fff;
@@ -330,6 +359,14 @@
 }
 
 /* AI cue inline re-roll — anchored next to the phrase text */
+.cam-cue-bare-stack-recording {
+  opacity: 0.95;
+}
+
+.cam-cue-bare-stack-recording .cam-cue-bare-main {
+  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.55);
+}
+
 .cam-cue-bare-stack {
   display: flex;
   flex-direction: column;
@@ -350,7 +387,8 @@
   gap: 10px;
   flex-wrap: wrap;
 }
-.cam-scenario-chip {
+.cam-scenario-chip,
+.cam-lesson-chip {
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -359,6 +397,10 @@
   background: rgba(255, 255, 255, 0.14);
   padding: 4px 10px;
   border-radius: 999px;
+}
+.cam-lesson-chip {
+  text-transform: none;
+  letter-spacing: 0.02em;
 }
 .cam-turn-label {
   font-size: 13px;
@@ -648,6 +690,30 @@
   50% { opacity: 1; }
 }
 
+.cam-record-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 120px;
+  height: 88px;
+}
+
+.cam-lock-target {
+  position: absolute;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+}
+
 .cam-record-btn {
   position: relative;
   width: 80px;
@@ -697,6 +763,17 @@
   width: 30px;
   height: 30px;
   border-radius: 8px;
+  background: #ff3b30;
+  border-color: rgba(255, 255, 255, 0.9);
+}
+.cam-record-ring .ring-fg.recording-ring {
+  stroke: rgba(255, 255, 255, 0.85);
+}
+.cam-locked-square.recording-square {
+  background: #ff3b30;
+}
+.app-icon-on-dark {
+  color: rgba(255, 255, 255, 0.92);
 }
 .cam-record-btn.held .cam-record-dot {
   width: 64px;

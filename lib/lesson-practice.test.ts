@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   buildPracticeDrills,
+  drillStepLabel,
   entriesFor,
-  practiceTypeForRole,
-  resolveTurnRole,
 } from "./lesson-practice";
 import type { Lesson } from "./types";
 
@@ -48,28 +47,20 @@ const legacyLesson: Lesson = {
 };
 
 describe("lesson-practice", () => {
-  it("maps teacher turns to respond and learner turns to repeat", () => {
-    expect(practiceTypeForRole("teacher")).toBe("respond");
-    expect(practiceTypeForRole("learner")).toBe("repeat");
-    const entries = entriesFor(conversationalLesson);
-    expect(resolveTurnRole(entries[0]!, 0, conversationalLesson)).toBe("teacher");
-    expect(resolveTurnRole(entries[1]!, 1, conversationalLesson)).toBe("learner");
-  });
-
-  it("builds learn + repeat/respond for each of four phrases", () => {
+  it("builds one speak drill per sender phrase", () => {
     const drills = buildPracticeDrills(conversationalLesson, null);
-    expect(drills).toHaveLength(8);
-    expect(drills.filter((d) => d.type === "learn")).toHaveLength(4);
-    expect(drills.filter((d) => d.type === "respond")).toHaveLength(2);
-    expect(drills.filter((d) => d.type === "repeat")).toHaveLength(2);
-    expect(new Set(drills.map((d) => d.phraseIndex)).size).toBe(4);
+    expect(drills).toHaveLength(2);
+    expect(drills.every((d) => d.type === "speak")).toBe(true);
+    expect(drills[0]?.phrase).toBe("请问值机柜台在哪里？");
+    expect(drills[0]?.responsePhrase).toBe("请去二号航站楼。");
+    expect(drillStepLabel(drills[0]!, 2)).toBe("Phrase 1 of 2");
   });
 
-  it("uses partner practice for legacy lessons without scenario metadata", () => {
+  it("uses even-index phrases for legacy lessons without role metadata", () => {
     const drills = buildPracticeDrills(legacyLesson, null);
-    expect(drills).toHaveLength(8);
-    expect(drills.every((d) => d.type === "learn" || d.type === "repeat" || d.type === "respond")).toBe(true);
-    expect(drills.some((d) => d.type === "listen" as never)).toBe(false);
+    expect(drills).toHaveLength(2);
+    expect(drills.every((d) => d.type === "speak")).toBe(true);
+    expect(drills.map((d) => d.phrase)).toEqual(["Hello", "Good thanks"]);
     expect(entriesFor(legacyLesson)[1]?.promptContext).toBe("Hello");
   });
 });

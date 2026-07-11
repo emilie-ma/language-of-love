@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct LessonsView: View {
+    @Binding var showProfile: Bool
     @EnvironmentObject private var appModel: AppViewModel
     @EnvironmentObject private var session: SessionStore
     @State private var selectedLessonId: String?
@@ -15,7 +16,12 @@ struct LessonsView: View {
                 }
             }
             .background(LOLTheme.background)
-            .navigationTitle("Lessons")
+            .navigationTitle("Lessons Inbox")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    ProfileToolbarButton(showProfile: $showProfile)
+                }
+            }
             .refreshable { await appModel.refreshLessons() }
             .task { await appModel.refreshLessons() }
             .navigationDestination(item: $selectedLessonId) { lessonId in
@@ -28,16 +34,33 @@ struct LessonsView: View {
 
     private var emptyState: some View {
         VStack(spacing: 12) {
-            Image(systemName: "book.closed")
-                .font(.largeTitle)
-                .foregroundStyle(LOLTheme.textSecondary)
-            Text("No lessons yet")
-                .font(.headline)
-            Text("When \(session.partner?.name ?? "your partner") sends you a lesson, it'll show up here to practice.")
-                .font(.subheadline)
-                .foregroundStyle(LOLTheme.textSecondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 32)
+            if let msg = appModel.errorMessage {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.largeTitle)
+                    .foregroundStyle(.orange)
+                Text("Couldn't load lessons")
+                    .font(.headline)
+                Text(msg)
+                    .font(.subheadline)
+                    .foregroundStyle(LOLTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+                Button("Try again") {
+                    Task { await appModel.refreshLessons() }
+                }
+                .padding(.top, 4)
+            } else {
+                Image(systemName: "book.closed")
+                    .font(.largeTitle)
+                    .foregroundStyle(LOLTheme.textSecondary)
+                Text("No lessons yet")
+                    .font(.headline)
+                Text("When \(session.partner?.name ?? "your partner") sends you a lesson, it'll show up here to practice.")
+                    .font(.subheadline)
+                    .foregroundStyle(LOLTheme.textSecondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 32)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -53,6 +76,13 @@ struct LessonsView: View {
                             LessonRowView(lesson: lesson, isAuthor: false)
                         }
                         .buttonStyle(.plain)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                            Button(role: .destructive) {
+                                Task { await appModel.deleteLesson(id: lesson.id) }
+                            } label: {
+                                Label("Delete", systemImage: "trash")
+                            }
+                        }
                     }
                 }
             }

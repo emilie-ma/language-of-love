@@ -1,0 +1,65 @@
+.phrase-vocab-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: stretch;
+  gap: 12px 16px;
+  width: 100%;
+  padding: 8px 4px 4px;
+}
+
+.phrase-vocab-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-width: 72px;
+  max-width: 140px;
+  flex: 0 1 auto;
+  padding: 10px 8px 8px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.72);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+}
+
+.phrase-vocab-chars {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+}
+
+.phrase-vocab-char-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.phrase-vocab-pron {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  color: #737378;
+  text-align: center;
+  min-height: 14px;
+  letter-spacing: 0.02em;
+}
+
+.phrase-vocab-word {
+  font-size: clamp(1.35rem, 4.5vw, 1.65rem);
+  font-weight: 600;
+  line-height: 1.15;
+  color: #1e1e24;
+  text-align: center;
+}
+
+.phrase-vocab-gloss {
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #5c4d8a;
+  text-align: center;
+}

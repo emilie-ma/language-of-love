@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type { UserCoupleState } from "./types";
 import { parseApiJson } from "./api-response";
 import { getStoredCouple, saveCoupleLocal } from "./couple-client";
@@ -16,9 +16,20 @@ async function refreshCoupleSession(
       session: UserCoupleState["session"];
     }>(res);
     if (!ok) return null;
-    if (data.session.members.length <= state.session.members.length) {
-      return null;
-    }
+
+    const membersJoined =
+      data.session.members.length > state.session.members.length;
+    const codeChanged =
+      data.session.inviteCode !== state.session.inviteCode;
+    // Language edits (yours from another device, or your partner changing
+    // what they teach you) must propagate, otherwise cue generation keeps
+    // using stale languages from the cached session.
+    const languagesChanged = data.session.members.some((m) => {
+      const prev = state.session.members.find((p) => p.id === m.id);
+      return prev && (prev.speaks !== m.speaks || prev.learning !== m.learning);
+    });
+    if (!membersJoined && !codeChanged && !languagesChanged) return null;
+
     const next = { memberId: state.memberId, session: data.session };
     saveCoupleLocal(next);
     return next;
@@ -36,8 +47,12 @@ export function useCouple(required = true) {
     setReady(true);
   }, []);
 
+  const refresh = useCallback(() => {
+    setState(getStoredCouple());
+  }, []);
+
   useEffect(() => {
-    if (!state || state.session.members.length >= 2) return;
+    if (!state) return;
 
     let cancelled = false;
 
@@ -54,5 +69,5 @@ export function useCouple(required = true) {
     };
   }, [state]);
 
-  return { state, ready, hasCouple: Boolean(state), required };
+  return { state, ready, hasCouple: Boolean(state), required, refresh };
 }

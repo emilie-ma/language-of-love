@@ -199,11 +199,15 @@ export async function POST(request: Request) {
     phraseEntries = phraseEntries.map((entry, i) => {
       const turn = conversationTurns[i];
       if (!turn) return entry;
+      const hint = turn.hint?.trim();
       return {
         ...entry,
         turnRole: turn.role,
+        partnerLine: turn.partnerLine,
+        partnerLineHint: turn.partnerLineHint?.trim() || entry.partnerLineHint,
         promptContext: turn.promptContext,
         sourceCue: turn.cue,
+        translation: hint || entry.translation,
       };
     });
   }
@@ -215,6 +219,13 @@ export async function POST(request: Request) {
   }
 
   const phrases = phraseEntries.map((p) => p.text);
+  const translationsFromHints = phraseEntries
+    .map((p) => p.translation?.trim() ?? "")
+    .filter(Boolean);
+  const savedTranslations =
+    translationsFromHints.length === phrases.length
+      ? translationsFromHints
+      : undefined;
 
   const computedDurationMs =
     normalizedSegments && normalizedSegments.length
@@ -263,6 +274,7 @@ export async function POST(request: Request) {
     notes: notes?.trim() || undefined,
     phraseLang,
     glossLang,
+    translations: savedTranslations,
     cueSuggestion: cueSuggestion?.trim() || undefined,
     createdBy,
     authorMemberId: authorMemberId?.trim() || undefined,

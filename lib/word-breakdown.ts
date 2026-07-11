@@ -1,6 +1,12 @@
 import { langName } from "./languages";
 import { isChineseLang, convertHanzi, type ChineseVariant } from "./chinese";
 import { breakdownPhrase } from "./chinese-breakdown";
+import { staticTranslationForPhrase } from "./conversation-scripts";
+import {
+  isPlaceholderGloss,
+  staticGlossForWord,
+  transliterateWord,
+} from "./pronunciation";
 import type { WordBreakdown } from "./types";
 
 function buildGenericBreakdownPrompt(opts: {
@@ -9,14 +15,109 @@ function buildGenericBreakdownPrompt(opts: {
   learnerNative: string;
 }): string {
   const { phrase, spokenLang, learnerNative } = opts;
-  return `Segment this phrase into learner-friendly words for a language-exchange app.
+  const isRussian = langName(spokenLang).toLowerCase().includes("russian") || opts.spokenLang.startsWith("ru");
+  const russianNote = isRussian
+    ? `
+RUSSIAN-SPECIFIC: Russian has idiomatic constructions that must be grouped as ONE chunk — do NOT split them:
+  • "у [X] есть ..."  →  "[X] has / do [X] have" (Russian possession — "у вас есть" = "do you have", "у меня есть" = "I have")
+  • "у [X] нет ..."   →  "[X] doesn't have / do [X] not have"
+  • "не надо"         →  "no need to / don't"
+  • "можно ли"        →  "is it possible / may I"
+  • "как дела"        →  "how are things / how are you"
+  • "до свидания"     →  "goodbye"
+  • Any similar fixed expression where a literal word-by-word gloss would confuse a learner
+When in doubt, group preposition + pronoun combinations that express a grammatical role together.
+`
+    : "";
+  return `You are a ${langName(spokenLang)} language teacher making a phrase understandable for beginners.
 
-Phrase (${langName(spokenLang)}): ${phrase}
-Gloss language for "gloss" fields: ${langName(learnerNative)} — short labels like "excuse me", "hotel", "how".
+Phrase: ${phrase}
 
-Return ONLY JSON: { "words": [ { "gloss": string, "text": string } ] }
-- "text" is the word/phrase chunk in ${langName(spokenLang)}.
-- 2–8 chunks typical; split naturally for learners.`;
+GOAL: When a learner reads the ${langName(learnerNative)} glosses LEFT TO RIGHT, they should immediately understand the full sentence without needing any grammar knowledge.
+${russianNote}
+Return ONLY valid JSON — no markdown, no explanation:
+{ "overallTranslation": string, "words": [ { "text": string, "gloss": string, "pronunciation": string } ] }
+
+RULES:
+0. "overallTranslation": a natural, idiomatic ${langName(learnerNative)} translation of the ENTIRE phrase. This must be correct and complete — e.g. "Do you have organic vegetables today?" not just individual word meanings.
+1. "text": copy the word/chunk EXACTLY as it appears in the phrase (include attached punctuation).
+2. "gloss": SHORT ${langName(learnerNative)} meaning of that chunk IN CONTEXT — not a dictionary definition.
+   - Every chunk MUST have a non-empty gloss — no exceptions.
+   - NEVER copy the ${langName(spokenLang)} text itself as the gloss.
+   - NEVER use "…", "—", or empty string.
+   - Prefer a gloss that makes the sentence obvious: e.g. for "у вас есть" write "do you have", not "at / by".
+3. "pronunciation": stressed Latin phonetics (e.g. "syeh-VOD-nya", "or-ga-NEE-ches-kee-ye").
+4. Use 3–7 chunks. Merge grammatical constructions that act as one unit in ${langName(learnerNative)}.
+5. Every word in the phrase must appear in exactly one chunk.
+6. SELF-CHECK before responding: read your glosses left-to-right — do they clearly convey the sentence meaning? If not, revise.`;
+}
+
+function tokenizeFallback(phrase: string, spokenLang: string): string[] {
+  const trimmed = phrase.trim();
+  if (!trimmed) return [];
+  if (/\s/.test(trimmed)) return trimmed.split(/\s+/).filter(Boolean);
+  return [trimmed];
+}
+
+function enrichFallbackWord(
+  word: string,
+  spokenLang: string,
+  learnerNative: string,
+): WordBreakdown {
+  const gloss =
+    staticGlossForWord(word, spokenLang) ||
+    staticGlossForWord(word, learnerNative) ||
+    "";
+  if (!gloss && process.env.NODE_ENV !== "production") {
+    console.warn(`[breakdown] No static gloss for "${word}" (${spokenLang})`);
+  }
+  const pronunciation = transliterateWord(word, spokenLang);
+  return {
+    gloss,
+    hanzi: word,
+    pinyin: pronunciation,
+  };
+}
+
+interface BreakdownResult {
+  words: WordBreakdown[];
+  /** Full English translation of the original phrase (AI-provided). */
+  translation?: string;
+  fromAI: boolean;
+}
+
+/** Attempt a standalone translation of the whole phrase via Anthropic (no breakdown). */
+async function translatePhrase(
+  phrase: string,
+  spokenLang: string,
+  learnerNative: string,
+  apiKey: string,
+): Promise<string | undefined> {
+  try {
+    const res = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-api-key": apiKey,
+        "anthropic-version": "2023-06-01",
+      },
+      body: JSON.stringify({
+        model: "claude-haiku-4-20250514",
+        max_tokens: 120,
+        messages: [
+          {
+            role: "user",
+            content: `Translate this ${langName(spokenLang)} phrase into natural ${langName(learnerNative)}. Return ONLY the translation, nothing else.\n\n${phrase}`,
+          },
+        ],
+      }),
+    });
+    if (!res.ok) return undefined;
+    const data = await res.json();
+    return (data.content?.[0]?.text ?? "").trim() || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function breakdownGenericPhrase(
@@ -24,12 +125,14 @@ async function breakdownGenericPhrase(
   spokenLang: string,
   learnerNative: string,
   apiKey?: string,
-): Promise<WordBreakdown[]> {
+): Promise<BreakdownResult> {
+  const fallbackWords = () =>
+    tokenizeFallback(phrase, spokenLang).map((word) =>
+      enrichFallbackWord(word, spokenLang, learnerNative),
+    );
+
   if (!apiKey) {
-    return phrase
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => ({ gloss: "…", hanzi: word, pinyin: "" }));
+    return { words: fallbackWords(), fromAI: false };
   }
   try {
     const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -60,21 +163,36 @@ async function breakdownGenericPhrase(
     const match = text.match(/\{[\s\S]*\}/);
     if (!match) throw new Error("Bad breakdown payload");
     const parsed = JSON.parse(match[0]) as {
-      words?: { gloss?: string; text?: string }[];
+      overallTranslation?: string;
+      words?: { gloss?: string; text?: string; pronunciation?: string }[];
     };
     if (!Array.isArray(parsed.words) || !parsed.words.length) {
       throw new Error("Empty words");
     }
-    return parsed.words.map((w) => ({
-      gloss: w.gloss ?? "",
-      hanzi: w.text ?? "",
-      pinyin: "",
-    }));
+    const translation = parsed.overallTranslation?.trim() || undefined;
+    const words = parsed.words.map((w) => {
+      const wtext = w.text?.trim() ?? "";
+      let gloss = w.gloss?.trim() ?? "";
+      // Treat as bad if the AI returned the source-language word as the gloss
+      const glossSameAsWord =
+        gloss.toLowerCase().replace(/\W/gu, "") ===
+        wtext.toLowerCase().replace(/\W/gu, "");
+      if (isPlaceholderGloss(gloss) || glossSameAsWord) {
+        gloss = staticGlossForWord(wtext, spokenLang) || "";
+      }
+      const pronunciation =
+        w.pronunciation?.trim() || transliterateWord(wtext, spokenLang);
+      return {
+        gloss,
+        hanzi: wtext,
+        pinyin: pronunciation,
+      };
+    });
+    return { words, translation, fromAI: true };
   } catch {
-    return phrase
-      .split(/\s+/)
-      .filter(Boolean)
-      .map((word) => ({ gloss: word, hanzi: word, pinyin: "" }));
+    // Full breakdown failed; try a standalone translation so the overall meaning still shows.
+    const translation = await translatePhrase(phrase, spokenLang, learnerNative, apiKey);
+    return { words: fallbackWords(), translation, fromAI: false };
   }
 }
 
@@ -85,19 +203,26 @@ export async function breakdownPhraseWords(
   learnerNative: string,
   chineseVariant: ChineseVariant = "simplified",
   apiKey?: string,
-): Promise<WordBreakdown[]> {
+): Promise<BreakdownResult> {
   if (isChineseLang(spokenLang)) {
-    const words = await breakdownPhrase(
+    const result = await breakdownPhrase(
       phrase,
       spokenLang,
       learnerNative,
       chineseVariant,
       apiKey,
     );
-    return words.map((w) => ({
-      ...w,
-      hanzi: convertHanzi(w.hanzi, chineseVariant),
-    }));
+    return {
+      words: result.words.map((w) => ({
+        ...w,
+        hanzi: convertHanzi(w.hanzi, chineseVariant),
+      })),
+      // Scripted phrases have exact human translations — prefer them as fallback.
+      translation:
+        result.translation ??
+        staticTranslationForPhrase(phrase, learnerNative),
+      fromAI: result.fromAI,
+    };
   }
   return breakdownGenericPhrase(phrase, spokenLang, learnerNative, apiKey);
 }

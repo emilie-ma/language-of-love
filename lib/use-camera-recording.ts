@@ -38,6 +38,7 @@ export interface RecordedPayload {
     durationMs: number;
     thumbnailBase64?: string;
     transcript: TranscriptSegment[];
+    videoMime?: string;
   }>;
   /** Flattened transcript across all segments (timestamps re-based to the global timeline). */
   transcript: TranscriptSegment[];
@@ -48,9 +49,9 @@ export interface RecordedPayload {
   recognitionSupported: boolean;
 }
 
-const MAX_TOTAL_SECONDS = 32;
+export const MAX_TOTAL_SECONDS = 32;
 /** Per-segment cap — keeps base64 payload under Vercel's ~4.5MB body limit. */
-const MAX_SEGMENT_SECONDS = 8;
+export const MAX_SEGMENT_SECONDS = 8;
 /** Hard ceiling — each lesson is exactly four phrases. */
 const MAX_SEGMENTS = 4;
 const TARGET_SEGMENTS = 4;
@@ -98,14 +99,15 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 
 function preferredVideoMime(): string {
   if (typeof MediaRecorder === "undefined") return "video/mp4";
-  if (isIOS() && MediaRecorder.isTypeSupported("video/mp4")) {
-    return "video/mp4";
-  }
-  if (MediaRecorder.isTypeSupported("video/webm;codecs=vp9")) {
-    return "video/webm;codecs=vp9";
-  }
-  if (MediaRecorder.isTypeSupported("video/webm")) {
-    return "video/webm";
+  const candidates = [
+    "video/mp4;codecs=h264,mp4a.40.2",
+    "video/mp4",
+    "video/webm;codecs=h264",
+    "video/webm;codecs=vp9",
+    "video/webm",
+  ];
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
   return "video/mp4";
 }
@@ -142,6 +144,8 @@ export interface UseCameraRecording {
   maxSegments: number;
   /** Target segment count for this session — always 4. */
   targetSegments: number;
+  /** Max seconds per phrase segment. */
+  maxSegmentSeconds: number;
   /** Max total seconds across all segments. */
   maxTotalSeconds: number;
   requestCamera(): Promise<void>;
@@ -174,6 +178,7 @@ export function useCameraRecording(
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const mediaRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const mimeRef = useRef(preferredVideoMime());
   const chunksRef = useRef<Blob[]>([]);
   const recordStartRef = useRef<number>(0);
   /** Cumulative duration across completed segments — for the global timeline. */
@@ -186,6 +191,9 @@ export function useCameraRecording(
   /** Pending interim text that hasn't been finalized yet — flushed on stop. */
   const pendingInterimRef = useRef<string>("");
   const isRecordingRef = useRef(false);
+  const endingSegmentRef = useRef(false);
+  const secondsRef = useRef(0);
+  const totalSecondsRef = useRef(0);
   const spokenLanguageRef = useRef<string>(options?.spokenLanguage ?? "en");
 
   const [status, setStatus] = useState<CameraStatus>("idle");
@@ -437,34 +445,35 @@ export function useCameraRecording(
   }, []);
 
   const endSegment = useCallback(() => {
+    if (!isRecordingRef.current || endingSegmentRef.current) return;
+    const recorder = recorderRef.current;
+    if (!recorder || recorder.state === "inactive") return;
+    endingSegmentRef.current = true;
     try {
-      recorderRef.current?.stop();
+      recorder.stop();
     } catch {
-      // ignore
+      endingSegmentRef.current = false;
     }
     // recognition is stopped from inside MediaRecorder.onstop so interim
     // results captured at the tail end have a chance to fire as final.
   }, []);
 
-  // Tick. We tick on the CURRENT segment seconds AND the cumulative total.
-  // Once the total exceeds MAX_TOTAL_SECONDS, we auto-stop the current segment.
+  // Tick current-segment and cumulative timers; auto-stop outside setState updaters.
   useEffect(() => {
     if (status !== "recording") return;
     const id = window.setInterval(() => {
-      setSeconds((s) => {
-        const nextSeg = s + 1;
-        if (nextSeg >= MAX_SEGMENT_SECONDS) {
-          endSegment();
-        }
-        return nextSeg;
-      });
-      setTotalSeconds((t) => {
-        const next = t + 1;
-        if (next >= MAX_TOTAL_SECONDS) {
-          endSegment();
-        }
-        return next;
-      });
+      const nextSeg = secondsRef.current + 1;
+      const nextTotal = totalSecondsRef.current + 1;
+      secondsRef.current = nextSeg;
+      totalSecondsRef.current = nextTotal;
+      setSeconds(nextSeg);
+      setTotalSeconds(nextTotal);
+      if (
+        nextSeg >= MAX_SEGMENT_SECONDS ||
+        nextTotal >= MAX_TOTAL_SECONDS
+      ) {
+        endSegment();
+      }
     }, 1000);
     return () => clearInterval(id);
   }, [status, endSegment]);
@@ -491,9 +500,12 @@ export function useCameraRecording(
       pendingInterimRef.current = "";
       recognitionRestartsRef.current = 0;
       setLiveTranscript([]);
+      secondsRef.current = 0;
       setSeconds(0);
+      endingSegmentRef.current = false;
 
       const mime = preferredVideoMime();
+      mimeRef.current = mime;
       const recorder = new MediaRecorder(mediaRef.current, {
         mimeType: mime,
         videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
@@ -510,6 +522,7 @@ export function useCameraRecording(
           flushPendingInterim();
           stopRecognition();
           isRecordingRef.current = false;
+          endingSegmentRef.current = false;
 
           const blob = new Blob(chunksRef.current, { type: mime });
           const segDurationMs = Math.max(
@@ -602,7 +615,9 @@ export function useCameraRecording(
       // Rewind the running total — the tick clock incremented during the
       // recording, but the clip is being thrown away.
       const secs = Math.round(p.durationMs / 1000);
+      totalSecondsRef.current = Math.max(0, totalSecondsRef.current - secs);
       setTotalSeconds((t) => Math.max(0, t - secs));
+      secondsRef.current = 0;
       setSeconds(0);
       return null;
     });
@@ -621,7 +636,9 @@ export function useCameraRecording(
           0,
           cumulativeMsRef.current - target.durationMs,
         );
-        setTotalSeconds((t) => Math.max(0, t - Math.round(target.durationMs / 1000)));
+        const rewind = Math.round(target.durationMs / 1000);
+        totalSecondsRef.current = Math.max(0, totalSecondsRef.current - rewind);
+        setTotalSeconds((t) => Math.max(0, t - rewind));
       }
       return prev.filter((s) => s.id !== id);
     });
@@ -649,6 +666,8 @@ export function useCameraRecording(
       return null;
     });
     cumulativeMsRef.current = 0;
+    totalSecondsRef.current = 0;
+    secondsRef.current = 0;
     setTotalSeconds(0);
     setSeconds(0);
     setLiveTranscript([]);
@@ -663,6 +682,7 @@ export function useCameraRecording(
 
   const finalize = useCallback(async () => {
     if (segments.length === 0) return null;
+    const mime = mimeRef.current;
     const segs = await Promise.all(
       segments.map(async (s) => {
         const base64 = await blobToBase64(s.blob);
@@ -672,6 +692,7 @@ export function useCameraRecording(
           durationMs: s.durationMs,
           thumbnailBase64: s.thumbnailDataUrl,
           transcript: s.transcript,
+          videoMime: s.blob.type || mime,
         };
       }),
     );
@@ -704,6 +725,7 @@ export function useCameraRecording(
     toast,
     maxSegments: MAX_SEGMENTS,
     targetSegments,
+    maxSegmentSeconds: MAX_SEGMENT_SECONDS,
     maxTotalSeconds: MAX_TOTAL_SECONDS,
     requestCamera,
     startSegment,

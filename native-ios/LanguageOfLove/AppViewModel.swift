@@ -30,13 +30,29 @@ final class AppViewModel: ObservableObject {
 
     func refreshCoupleSession() async {
         guard let state = store.coupleState else { return }
+        let memberId = state.memberId
+        let coupleId = state.session.coupleId
         do {
-            let session = try await api.fetchCouple(coupleId: state.session.coupleId)
-            let oldIds = Set(state.session.members.map(\.id))
-            let newIds = Set(session.members.map(\.id))
-            if oldIds != newIds {
-                store.updateSession(session)
+            // Push a pending local teaching-language change to the server when
+            // the backend supports it (or retry after a deploy).
+            if let pending = store.pendingTeachingLanguageForSync(), !pending.isEmpty {
+                do {
+                    let synced = try await api.updateTeachingLanguage(
+                        coupleId: coupleId,
+                        memberId: memberId,
+                        speaks: pending
+                    )
+                    store.updateSession(synced)
+                    store.clearPendingTeachingLanguageSyncIfMatched(synced, memberId: memberId)
+                    return
+                } catch {
+                    // Server not ready yet — SessionStore.updateSession keeps local copy.
+                }
             }
+
+            let session = try await api.fetchCouple(coupleId: coupleId)
+            store.updateSession(session)
+            store.clearPendingTeachingLanguageSyncIfMatched(session, memberId: memberId)
         } catch {
             // Silent — offline or transient
         }
@@ -58,11 +74,77 @@ final class AppViewModel: ObservableObject {
             )
             let merged = store.mergeLessons(fetched, coupleId: coupleId)
             lessons = inboxLessons(from: merged)
+
+            // Recompute sentLessonCount from actual authored lessons so it survives
+            // sign-out/sign-in and stays accurate even when the local counter drifts.
+            // Only lessons in the current teaching language count — switching what
+            // you teach restarts progress at lesson 1.
+            let memberId = state.memberId
+            let spoken = spokenLanguageCode()
+            let authoredCount = merged.filter { lesson in
+                guard lesson.kind != .starter, lesson.topic != "starter" else { return false }
+                guard let authorId = lesson.authorMemberId, authorId == memberId else { return false }
+                if let lang = lesson.phraseLang, !lang.isEmpty,
+                   LanguageCatalog.normalizeLangCode(lang) != spoken {
+                    return false
+                }
+                return true
+            }.count
+            let storedCount = store.sentLessonCount(coupleId: coupleId, memberId: memberId, language: spoken)
+            if authoredCount > storedCount {
+                store.setSentLessonCount(authoredCount, coupleId: coupleId, memberId: memberId, language: spoken)
+            }
         } catch {
-            if lessons.isEmpty {
+            // URLError.cancelled fires when a Task is dropped (e.g. view disappears
+            // or the user pulls-to-refresh again). It is not a real failure.
+            let isCancelled = (error as? URLError)?.code == .cancelled
+                || error is CancellationError
+            if lessons.isEmpty && !isCancelled {
                 errorMessage = error.localizedDescription
             }
         }
+    }
+
+    func deleteLesson(id: String) async {
+        guard let state = store.coupleState else { return }
+        lessons.removeAll { $0.id == id }
+        errorMessage = nil
+        store.removeLesson(id: id, coupleId: state.session.coupleId)
+        do {
+            try await api.deleteLesson(id: id, coupleId: state.session.coupleId)
+        } catch {
+            // best-effort — already removed from local cache
+        }
+    }
+
+    /// Called on logout to reset lesson state so the next session starts fresh.
+    func clearLessons() {
+        lessons = []
+        errorMessage = nil
+    }
+
+    /// Number of video lessons the current user has authored in the language
+    /// they currently teach — used as the 1-based "lesson number" for the next
+    /// recording. Per-language, so changing the teaching language restarts at 1.
+    var sentLessonCount: Int {
+        guard let state = store.coupleState else { return 0 }
+        return store.sentLessonCount(
+            coupleId: state.session.coupleId,
+            memberId: state.memberId,
+            language: spokenLanguageCode()
+        )
+    }
+
+    /// phraseKey() values for cues the current user already recorded in the
+    /// language they currently teach. Passed to the server so it never
+    /// suggests a phrase that was used before.
+    func usedCueKeys() -> [String] {
+        guard let state = store.coupleState else { return [] }
+        return store.usedCueKeys(
+            coupleId: state.session.coupleId,
+            memberId: state.memberId,
+            language: spokenLanguageCode()
+        )
     }
 
     private func inboxLessons(from all: [Lesson]) -> [Lesson] {

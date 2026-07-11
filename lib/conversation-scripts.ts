@@ -1,10 +1,15 @@
 /**
- * Static 4-turn situational conversations (teacher asks → learner answers → …).
+ * Static 4-prompt sender scripts (each prompt pairs with a partner response line).
  * All lines are in the partner's learning language (target language on camera).
  */
 
-import { applyHanziForLang, type ChineseVariant } from "./chinese";
+import {
+  applyHanziForLang,
+  convertHanzi,
+  type ChineseVariant,
+} from "./chinese";
 import { normalizeLangCode } from "./prompts";
+import { senderPromptsFromTurns, toConversationTurnInputs } from "./sender-prompts";
 import type { ConversationRole, ConversationTurnInput } from "./types";
 import type { ScenarioId } from "./scenarios";
 
@@ -20,7 +25,490 @@ interface StaticConversation {
   turns: StaticTurn[];
 }
 
+/** Progressive closing pairs appended when a scenario has fewer than 4 sender prompts. */
+const UNIVERSAL_CLOSING_TURNS: StaticTurn[] = [
+  {
+    role: "teacher",
+    lines: {
+      en: "Thanks for your help.",
+      zh: "谢谢你的帮助。",
+      ru: "Спасибо за помощь.",
+      es: "Gracias por tu ayuda.",
+      fr: "Merci pour ton aide.",
+      de: "Danke für deine Hilfe.",
+      ja: "助けてくれてありがとう。",
+      ko: "도와줘서 고마워요.",
+      pt: "Obrigado pela ajuda.",
+    },
+  },
+  {
+    role: "learner",
+    lines: {
+      en: "Happy to help.",
+      zh: "不客气，很高兴能帮到你。",
+      ru: "Рад помочь.",
+      es: "Con gusto.",
+      fr: "Avec plaisir.",
+      de: "Gern geschehen.",
+      ja: "どういたしまして。",
+      ko: "별말씀을요.",
+      pt: "De nada.",
+    },
+  },
+  {
+    role: "teacher",
+    lines: {
+      en: "Talk to you soon.",
+      zh: "回头聊。",
+      ru: "Скоро поговорим.",
+      es: "Hablamos pronto.",
+      fr: "On se parle bientôt.",
+      de: "Wir reden bald.",
+      ja: "また話そう。",
+      ko: "곧 다시 얘기해요.",
+      pt: "Falamos em breve.",
+    },
+  },
+  {
+    role: "learner",
+    lines: {
+      en: "Talk soon!",
+      zh: "好的，回头聊！",
+      ru: "До скорого!",
+      es: "¡Hasta pronto!",
+      fr: "À bientôt !",
+      de: "Bis bald!",
+      ja: "またね！",
+      ko: "곧 봐요!",
+      pt: "Até logo!",
+    },
+  },
+];
+
+function turnsForConversation(conv: StaticConversation): StaticTurn[] {
+  if (conv.turns.length >= 8) return conv.turns.slice(0, 8);
+  const needed = 8 - conv.turns.length;
+  return [...conv.turns, ...UNIVERSAL_CLOSING_TURNS.slice(0, needed)];
+}
+
 const STATIC_CONVERSATIONS: StaticConversation[] = [
+  {
+    scenarioId: "basics-date",
+    turns: [
+      {
+        role: "teacher",
+        lines: {
+          en: "Hi, how are you?",
+          zh: "你好，最近怎么样？",
+          ru: "Привет, как дела?",
+          es: "Hola, ¿cómo estás?",
+          fr: "Salut, comment ça va ?",
+          de: "Hallo, wie geht es dir?",
+          ja: "こんにちは、元気？",
+          ko: "안녕, 잘 지냈어?",
+          pt: "Oi, como você está?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "I'm good, how are you?",
+          zh: "我很好，你呢？",
+          ru: "Хорошо, а у тебя?",
+          es: "Bien, ¿y tú?",
+          fr: "Ça va, et toi ?",
+          de: "Gut, und dir?",
+          ja: "元気だよ、あなたは？",
+          ko: "잘 지냈어, 너는?",
+          pt: "Bem, e você?",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "I'm good too. What are you doing?",
+          zh: "我也很好。你在做什么？",
+          ru: "Тоже хорошо. Чем занимаешься?",
+          es: "Yo también bien. ¿Qué estás haciendo?",
+          fr: "Moi aussi. Tu fais quoi ?",
+          de: "Mir auch. Was machst du gerade?",
+          ja: "私も元気。今何してる？",
+          ko: "나도 잘 지냈어. 뭐 하고 있어?",
+          pt: "Eu também. O que você está fazendo?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "Just relaxing at home.",
+          zh: "在家休息呢。",
+          ru: "Просто отдыхаю дома.",
+          es: "Solo descansando en casa.",
+          fr: "Je me repose à la maison.",
+          de: "Ich entspanne mich zu Hause.",
+          ja: "家でゆっくりしてる。",
+          ko: "집에서 쉬고 있어.",
+          pt: "Só relaxando em casa.",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "That sounds nice.",
+          zh: "听起来不错。",
+          ru: "Звучит здорово.",
+          es: "Suena bien.",
+          fr: "Ça a l'air bien.",
+          de: "Das klingt schön.",
+          ja: "いいね。",
+          ko: "좋겠다.",
+          pt: "Parece bom.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "What about you?",
+          zh: "你呢？",
+          ru: "А ты?",
+          es: "¿Y tú?",
+          fr: "Et toi ?",
+          de: "Und du?",
+          ja: "あなたは？",
+          ko: "너는?",
+          pt: "E você?",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "I'm about to make dinner.",
+          zh: "我准备做晚饭了。",
+          ru: "Сейчас буду готовить ужин.",
+          es: "Voy a preparar la cena.",
+          fr: "Je vais préparer le dîner.",
+          de: "Ich mache gleich Abendessen.",
+          ja: "これから夕ごはんを作る。",
+          ko: "이제 저녁 만들려고.",
+          pt: "Vou fazer o jantar.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "What are you making?",
+          zh: "你要做什么？",
+          ru: "Что будешь готовить?",
+          es: "¿Qué vas a hacer?",
+          fr: "Tu fais quoi ?",
+          de: "Was machst du?",
+          ja: "何を作るの？",
+          ko: "뭐 만들 거야?",
+          pt: "O que você vai fazer?",
+        },
+      },
+    ],
+  },
+  {
+    scenarioId: "basics-hello",
+    turns: [
+      {
+        role: "teacher",
+        lines: {
+          en: "Good morning.",
+          zh: "早上好。",
+          ru: "Доброе утро.",
+          es: "Buenos días.",
+          fr: "Bonjour.",
+          de: "Guten Morgen.",
+          ja: "おはよう。",
+          ko: "좋은 아침.",
+          pt: "Bom dia.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "Good morning!",
+          zh: "早上好！",
+          ru: "Доброе утро!",
+          es: "¡Buenos días!",
+          fr: "Bonjour !",
+          de: "Guten Morgen!",
+          ja: "おはよう！",
+          ko: "좋은 아침!",
+          pt: "Bom dia!",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "See you later.",
+          zh: "待会见。",
+          ru: "Увидимся позже.",
+          es: "Hasta luego.",
+          fr: "À plus tard.",
+          de: "Bis später.",
+          ja: "またね。",
+          ko: "나중에 봐요.",
+          pt: "Até mais.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "See you!",
+          zh: "再见！",
+          ru: "Пока!",
+          es: "¡Hasta luego!",
+          fr: "À plus !",
+          de: "Tschüss!",
+          ja: "またね！",
+          ko: "안녕!",
+          pt: "Tchau!",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "How are you today?",
+          zh: "你今天怎么样？",
+          ru: "Как у тебя дела сегодня?",
+          es: "¿Cómo estás hoy?",
+          fr: "Comment tu vas aujourd'hui ?",
+          de: "Wie geht es dir heute?",
+          ja: "今日は元気？",
+          ko: "오늘 어때?",
+          pt: "Como você está hoje?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "I'm good, thanks!",
+          zh: "我很好，谢谢！",
+          ru: "Хорошо, спасибо!",
+          es: "¡Bien, gracias!",
+          fr: "Ça va, merci !",
+          de: "Gut, danke!",
+          ja: "元気だよ、ありがとう！",
+          ko: "잘 지내, 고마워!",
+          pt: "Estou bem, obrigado!",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "Have a nice day.",
+          zh: "祝你今天愉快。",
+          ru: "Хорошего дня.",
+          es: "Que tengas un buen día.",
+          fr: "Bonne journée.",
+          de: "Schönen Tag noch.",
+          ja: "いい一日を。",
+          ko: "좋은 하루 보내.",
+          pt: "Tenha um bom dia.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "You too!",
+          zh: "你也是！",
+          ru: "И тебе!",
+          es: "¡Tú también!",
+          fr: "Toi aussi !",
+          de: "Dir auch!",
+          ja: "あなたも！",
+          ko: "너도!",
+          pt: "Para você também!",
+        },
+      },
+    ],
+  },
+  {
+    scenarioId: "basics-polite",
+    turns: [
+      {
+        role: "teacher",
+        lines: {
+          en: "Thank you.",
+          zh: "谢谢。",
+          ru: "Спасибо.",
+          es: "Gracias.",
+          fr: "Merci.",
+          de: "Danke.",
+          ja: "ありがとう。",
+          ko: "고마워요.",
+          pt: "Obrigado.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "You're welcome.",
+          zh: "不客气。",
+          ru: "Пожалуйста.",
+          es: "De nada.",
+          fr: "De rien.",
+          de: "Gern geschehen.",
+          ja: "どういたしまして。",
+          ko: "천만에요.",
+          pt: "De nada.",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "Please.",
+          zh: "请。",
+          ru: "Пожалуйста.",
+          es: "Por favor.",
+          fr: "S'il vous plaît.",
+          de: "Bitte.",
+          ja: "お願いします。",
+          ko: "부탁해요.",
+          pt: "Por favor.",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "Of course.",
+          zh: "当然。",
+          ru: "Конечно.",
+          es: "Claro.",
+          fr: "Bien sûr.",
+          de: "Natürlich.",
+          ja: "もちろん。",
+          ko: "물론이죠.",
+          pt: "Claro.",
+        },
+      },
+    ],
+  },
+  {
+    scenarioId: "basics-feelings",
+    turns: [
+      {
+        role: "teacher",
+        lines: {
+          en: "How are you?",
+          zh: "你好吗？",
+          ru: "Как дела?",
+          es: "¿Cómo estás?",
+          fr: "Comment ça va ?",
+          de: "Wie geht's?",
+          ja: "元気？",
+          ko: "잘 지냈어요?",
+          pt: "Como você está?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "I'm good, thanks.",
+          zh: "我很好，谢谢。",
+          ru: "Хорошо, спасибо.",
+          es: "Bien, gracias.",
+          fr: "Ça va, merci.",
+          de: "Gut, danke.",
+          ja: "元気だよ、ありがとう。",
+          ko: "잘 지냈어요, 고마워요.",
+          pt: "Estou bem, obrigado.",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "Are you tired?",
+          zh: "你累吗？",
+          ru: "Ты устал?",
+          es: "¿Estás cansado?",
+          fr: "Tu es fatigué ?",
+          de: "Bist du müde?",
+          ja: "疲れた？",
+          ko: "피곤해요?",
+          pt: "Você está cansado?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "A little tired.",
+          zh: "有一点累。",
+          ru: "Немного устал.",
+          es: "Un poco cansado.",
+          fr: "Un peu fatigué.",
+          de: "Ein bisschen müde.",
+          ja: "少し疲れた。",
+          ko: "조금 피곤해요.",
+          pt: "Um pouco cansado.",
+        },
+      },
+    ],
+  },
+  {
+    scenarioId: "basics-daily",
+    turns: [
+      {
+        role: "teacher",
+        lines: {
+          en: "Are you hungry?",
+          zh: "你饿吗？",
+          ru: "Ты голоден?",
+          es: "¿Tienes hambre?",
+          fr: "Tu as faim ?",
+          de: "Hast du Hunger?",
+          ja: "お腹空いた？",
+          ko: "배고파요?",
+          pt: "Você está com fome?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "Yes, a little.",
+          zh: "是的，有一点。",
+          ru: "Да, немного.",
+          es: "Sí, un poco.",
+          fr: "Oui, un peu.",
+          de: "Ja, ein bisschen.",
+          ja: "うん、少し。",
+          ko: "네, 조금요.",
+          pt: "Sim, um pouco.",
+        },
+      },
+      {
+        role: "teacher",
+        lines: {
+          en: "Do you want water?",
+          zh: "你要喝水吗？",
+          ru: "Хочешь воды?",
+          es: "¿Quieres agua?",
+          fr: "Tu veux de l'eau ?",
+          de: "Willst du Wasser?",
+          ja: "水飲む？",
+          ko: "물 마실래요?",
+          pt: "Quer água?",
+        },
+      },
+      {
+        role: "learner",
+        lines: {
+          en: "Yes, please.",
+          zh: "好的，谢谢。",
+          ru: "Да, пожалуйста.",
+          es: "Sí, por favor.",
+          fr: "Oui, s'il vous plaît.",
+          de: "Ja, bitte.",
+          ja: "うん、お願い。",
+          ko: "네, 주세요.",
+          pt: "Sim, por favor.",
+        },
+      },
+    ],
+  },
   {
     scenarioId: "vacation",
     turns: [
@@ -536,6 +1024,58 @@ const STATIC_CONVERSATIONS: StaticConversation[] = [
   },
 ];
 
+/**
+ * Punctuation/whitespace-insensitive key. Chinese lines also normalize to
+ * simplified so traditional lesson text matches the simplified script data.
+ */
+function scriptedPhraseKey(phrase: string): string {
+  const hanOnly = [...phrase].filter((ch) => /\p{Script=Han}/u.test(ch)).join("");
+  if (hanOnly) return convertHanzi(hanOnly, "simplified");
+  return phrase
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+let scriptedTurnIndex: Map<string, StaticTurn> | null = null;
+
+function buildScriptedTurnIndex(): Map<string, StaticTurn> {
+  const index = new Map<string, StaticTurn>();
+  const allTurns = [
+    ...STATIC_CONVERSATIONS.flatMap((c) => c.turns),
+    ...UNIVERSAL_CLOSING_TURNS,
+  ];
+  for (const turn of allTurns) {
+    for (const line of Object.values(turn.lines)) {
+      if (!line) continue;
+      const key = scriptedPhraseKey(line);
+      if (key && !index.has(key)) index.set(key, turn);
+    }
+  }
+  return index;
+}
+
+/**
+ * Whole-phrase translation for phrases that come from the static scripts.
+ * Works for any script language (both Chinese variants included). Returns
+ * undefined for unknown phrases or when the target line is the phrase itself.
+ */
+export function staticTranslationForPhrase(
+  phrase: string,
+  targetLang = "en",
+): string | undefined {
+  const key = scriptedPhraseKey(phrase);
+  if (!key) return undefined;
+  scriptedTurnIndex ??= buildScriptedTurnIndex();
+  const turn = scriptedTurnIndex.get(key);
+  if (!turn) return undefined;
+  const line = lineForLang(turn, targetLang).trim();
+  if (!line) return undefined;
+  // A "translation" identical to the phrase (same-language couple) is useless.
+  if (scriptedPhraseKey(line) === key) return undefined;
+  return line;
+}
+
 function lineForLang(turn: StaticTurn, lang: string): string {
   const code = normalizeLangCode(lang);
   return (
@@ -559,31 +1099,20 @@ export function pickStaticConversation(
   const sameLang =
     normalizeLangCode(targetLang) === normalizeLangCode(hintLang);
 
-  let teacherContext = "";
-  const out: ConversationTurnInput[] = [];
-
-  for (const turn of conv.turns) {
+  const alternating = turnsForConversation(conv).map((turn) => {
     const rawCue = lineForLang(turn, targetLang);
     const rawHint = lineForLang(turn, hintLang);
-    const cue = applyHanziForLang(rawCue, targetLang, variant);
-    const hint =
-      sameLang || !rawHint
-        ? ""
-        : applyHanziForLang(rawHint, hintLang, variant);
-
-    out.push({
+    return {
       role: turn.role,
-      cue,
-      hint,
-      promptContext: turn.role === "learner" ? teacherContext : undefined,
-    });
+      cue: applyHanziForLang(rawCue, targetLang, variant),
+      hint:
+        sameLang || !rawHint
+          ? ""
+          : applyHanziForLang(rawHint, hintLang, variant),
+    };
+  });
 
-    if (turn.role === "teacher") {
-      teacherContext = cue;
-    }
-  }
-
-  return out;
+  return toConversationTurnInputs(senderPromptsFromTurns(alternating));
 }
 
 export function pickStaticConversationForScenario(

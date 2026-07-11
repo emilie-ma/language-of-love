@@ -1,10 +1,26 @@
 "use client";
 
+import { usePathname } from "next/navigation";
+import { useState } from "react";
 import "../language-exchange.css";
 import "../couple.css";
 import "../journal.css";
 import "../onboarding.css";
 import BottomNav from "./BottomNav";
+import ProfileSheet from "./ProfileSheet";
+import { AppIcon, UserRound } from "./AppIcons";
+import { useCouple } from "@/lib/hooks";
+import "./profile-sheet.css";
+
+function profileFabVisible(pathname: string): boolean {
+  if (pathname === "/" || pathname.startsWith("/join") || pathname === "/auth") {
+    return false;
+  }
+  if (pathname === "/record" || pathname.startsWith("/record/")) {
+    return false;
+  }
+  return true;
+}
 
 export default function AppShell({
   children,
@@ -13,10 +29,34 @@ export default function AppShell({
   children: React.ReactNode;
   hideNav?: boolean;
 }) {
+  const pathname = usePathname();
+  const { state, refresh } = useCouple(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const showProfileFab = Boolean(state) && profileFabVisible(pathname);
+
   return (
     <div className="app">
+      {showProfileFab && (
+        <button
+          type="button"
+          className="app-profile-fab"
+          aria-label="Profile"
+          onClick={() => setProfileOpen(true)}
+        >
+          <AppIcon icon={UserRound} size={20} className="app-icon" />
+        </button>
+      )}
       {children}
       {!hideNav && <BottomNav />}
+      {profileOpen && state && (
+        <ProfileSheet
+          state={state}
+          onClose={() => setProfileOpen(false)}
+          onSaved={() => {
+            refresh();
+          }}
+        />
+      )}
     </div>
   );
 }

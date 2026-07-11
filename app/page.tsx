@@ -14,6 +14,8 @@ import {
 import LangGrid from "./components/LangGrid";
 import { apiErrorMessage, parseApiJson } from "@/lib/api-response";
 import { getStoredCouple, saveCoupleLocal } from "@/lib/couple-client";
+import { setChineseVariant } from "@/lib/chinese";
+import { chineseVariantFromLang } from "@/lib/languages";
 
 function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
@@ -95,6 +97,7 @@ function OnboardingInner() {
   const [speaks, setSpeaks] = useState("en");
   const [learning, setLearning] = useState("");
   const [partnerEmail, setPartnerEmail] = useState("");
+  const [partnerName, setPartnerName] = useState("");
   const [inviteCode, setInviteCode] = useState(presetJoin ?? "");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,22 +111,19 @@ function OnboardingInner() {
     "idle" | "sending" | "sent" | "manual" | "error"
   >("idle");
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [signInEmail, setSignInEmail] = useState("");
-  const [signInStatus, setSignInStatus] = useState<
-    "idle" | "sending" | "sent" | "error"
-  >("idle");
-  const [signInMessage, setSignInMessage] = useState<string | null>(null);
-  const [joinRecoverable, setJoinRecoverable] = useState(false);
+  const [signInName, setSignInName] = useState("");
+  const [signInCode, setSignInCode] = useState("");
+  const [signInLoading, setSignInLoading] = useState(false);
+  const [signInError, setSignInError] = useState<string | null>(null);
 
   const startSignIn = () => {
     setMode("signin");
-    setError(null);
-    setSignInStatus("idle");
-    setSignInMessage(null);
+    setSignInError(null);
+    setSignInName("");
+    setSignInCode("");
   };
 
   const startKind = (k: FormKind) => {
-    setJoinRecoverable(false);
     setKind(k);
     setMode("form");
     setFormStep(k === "join" ? "details" : "profile");
@@ -190,6 +190,7 @@ function OnboardingInner() {
           speaks,
           learning,
           partnerEmail: partnerEmail.trim(),
+          partnerName: partnerName.trim(),
         }),
       });
       const { ok, data } = await parseApiJson<{
@@ -203,6 +204,10 @@ function OnboardingInner() {
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
       );
+      const speaksVariant = chineseVariantFromLang(speaks);
+      const learningVariant = chineseVariantFromLang(learning);
+      if (speaksVariant) setChineseVariant(speaksVariant);
+      else if (learningVariant) setChineseVariant(learningVariant);
       const invite = {
         code: data.session.inviteCode,
         coupleId: data.session.coupleId,
@@ -225,7 +230,6 @@ function OnboardingInner() {
   const joinCouple = async () => {
     setLoading(true);
     setError(null);
-    setJoinRecoverable(false);
     try {
       const normalizedCode = inviteCode.trim().toUpperCase();
       const inviteToken =
@@ -261,9 +265,6 @@ function OnboardingInner() {
       }>(res);
       if (!ok) {
         let message = apiErrorMessage(data, "Could not join");
-        if (data.recoverable) {
-          setJoinRecoverable(true);
-        }
         if (
           res.status === 404 &&
           typeof window !== "undefined" &&
@@ -278,6 +279,13 @@ function OnboardingInner() {
         { memberId: data.memberId, session: data.session },
         data.inviteToken,
       );
+      const member = data.session.members.find((m) => m.id === data.memberId);
+      if (member) {
+        const speaksVariant = chineseVariantFromLang(member.speaks);
+        const learningVariant = chineseVariantFromLang(member.learning);
+        if (speaksVariant) setChineseVariant(speaksVariant);
+        else if (learningVariant) setChineseVariant(learningVariant);
+      }
       router.push("/record");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong");
@@ -286,44 +294,45 @@ function OnboardingInner() {
     }
   };
 
-  const sendSignInLink = async () => {
-    setSignInStatus("sending");
-    setSignInMessage(null);
+  const signInByCode = async () => {
+    setSignInLoading(true);
+    setSignInError(null);
     try {
-      const res = await fetch("/api/auth/send-link", {
+      const normalizedCode = signInCode.trim().toUpperCase();
+      const res = await fetch("/api/couple", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: signInEmail.trim() }),
+        body: JSON.stringify({
+          action: "join",
+          inviteCode: normalizedCode,
+          name: signInName.trim(),
+        }),
       });
       const { ok, data } = await parseApiJson<{
         error?: string;
-        message?: string;
-        configured?: boolean;
-        hint?: string;
-        previewLink?: string;
+        memberId: string;
+        session: Parameters<typeof saveCoupleLocal>[0]["session"];
+        inviteToken?: string | null;
       }>(res);
       if (!ok) {
-        if (res.status === 503 && data.configured === false) {
-          throw new Error(
-            data.hint ??
-              "Email sign-in is not set up yet — use your invite code or ask your partner.",
-          );
-        }
-        throw new Error(apiErrorMessage(data, "Could not send sign-in link"));
+        throw new Error(apiErrorMessage(data, "Could not sign in"));
       }
-      setSignInStatus("sent");
-      let msg =
-        data.message ??
-        "If we found an account for that email, a sign-in link is on its way.";
-      if (data.previewLink) {
-        msg += `\n\nDev link (tap or copy):\n${data.previewLink}`;
-      }
-      setSignInMessage(msg);
-    } catch (e) {
-      setSignInStatus("error");
-      setSignInMessage(
-        e instanceof Error ? e.message : "Could not send sign-in link",
+      saveCoupleLocal(
+        { memberId: data.memberId, session: data.session },
+        data.inviteToken,
       );
+      const member = data.session.members.find((m) => m.id === data.memberId);
+      if (member) {
+        const speaksVariant = chineseVariantFromLang(member.speaks);
+        const learningVariant = chineseVariantFromLang(member.learning);
+        if (speaksVariant) setChineseVariant(speaksVariant);
+        else if (learningVariant) setChineseVariant(learningVariant);
+      }
+      router.push("/record");
+    } catch (e) {
+      setSignInError(e instanceof Error ? e.message : "Something went wrong");
+    } finally {
+      setSignInLoading(false);
     }
   };
 
@@ -359,7 +368,7 @@ function OnboardingInner() {
             className="onboarding-text-link"
             onClick={startSignIn}
           >
-            Welcome back — sign in with email
+            Signing back in?
           </button>
         </div>
       </AppShell>
@@ -367,6 +376,9 @@ function OnboardingInner() {
   }
 
   if (mode === "signin") {
+    const canSignIn =
+      signInName.trim().length > 0 &&
+      signInCode.trim().toUpperCase().length === 6;
     return (
       <AppShell hideNav>
         <div className="onboarding page-pad">
@@ -380,43 +392,40 @@ function OnboardingInner() {
               Back
             </span>
           </button>
-          <OnboardingStepHeader step={1} total={1} title="Welcome back" />
+          <OnboardingStepHeader step={1} total={1} title="Signing back in" />
           <div className="onboarding-field-group">
             <input
               className="text-input-field"
-              type="email"
-              placeholder="Your email"
-              value={signInEmail}
-              onChange={(e) => setSignInEmail(e.target.value)}
+              placeholder="Your first name"
+              value={signInName}
+              onChange={(e) => setSignInName(e.target.value)}
               autoFocus
-              autoComplete="email"
+              autoComplete="name"
+            />
+            <input
+              className="text-input-field"
+              placeholder="6-character couple code"
+              value={signInCode}
+              maxLength={6}
+              autoCapitalize="characters"
+              spellCheck={false}
+              onChange={(e) =>
+                setSignInCode(e.target.value.trim().toUpperCase())
+              }
             />
           </div>
           <p className="onboarding-hint">
-            We&apos;ll email you a link — no password. Use the same email you
-            entered when you started or were invited. You don&apos;t need a new
-            account each time — log out, then sign back in here.
+            Enter your first name and your couple code. Your name tells the app
+            which side of the pair you are.
           </p>
-          <p className="onboarding-hint">
-            Testing fresh onboarding? Use Gmail +tags (e.g. you+starter@gmail.com
-            and you+partner@gmail.com) — only two addresses needed.
-          </p>
-          {signInMessage && (
-            <p
-              className={
-                signInStatus === "error" ? "form-error" : "onboarding-hint"
-              }
-            >
-              {signInMessage}
-            </p>
-          )}
+          {signInError && <p className="form-error">{signInError}</p>}
           <button
             type="button"
             className="onboarding-btn"
-            disabled={!isValidEmail(signInEmail) || signInStatus === "sending"}
-            onClick={() => void sendSignInLink()}
+            disabled={!canSignIn || signInLoading}
+            onClick={() => void signInByCode()}
           >
-            {signInStatus === "sending" ? "Sending…" : "Email me a link"}
+            {signInLoading ? "Signing in…" : "Sign in"}
           </button>
         </div>
       </AppShell>
@@ -505,17 +514,18 @@ function OnboardingInner() {
         ? 2
         : 3;
   const stepTitle = isJoin
-    ? "Join partner"
+    ? "Join or sign in"
     : formStep === "profile"
       ? "Your details"
       : formStep === "languages"
         ? "Languages"
-        : "Invite your partner";
+        : "Your partner";
 
   const normalizedInvite = inviteCode.trim().toUpperCase();
   const myEmailValid = isValidEmail(starterEmail);
   const partnerEmailValid = isValidEmail(partnerEmail);
-  const canJoin = name.trim().length > 0 && normalizedInvite.length === 6;
+  const canJoin =
+    name.trim().length > 0 && normalizedInvite.length === 6;
   const canAdvanceProfile = name.trim().length > 0 && myEmailValid;
   const canAdvanceLanguages = Boolean(speaks) && Boolean(learning);
   const canCreate =
@@ -524,6 +534,7 @@ function OnboardingInner() {
     myEmailValid &&
     Boolean(learning) &&
     Boolean(speaks) &&
+    partnerName.trim().length > 0 &&
     partnerEmailValid;
 
   const goBack = () => {
@@ -557,14 +568,14 @@ function OnboardingInner() {
             <div className="onboarding-field-group">
               <input
                 className="text-input-field"
-                placeholder="Your name"
+                placeholder="Your first name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 autoFocus
               />
               <input
                 className="text-input-field"
-                placeholder="6-character invite code"
+                placeholder="6-character couple code"
                 value={inviteCode}
                 maxLength={6}
                 autoCapitalize="characters"
@@ -575,19 +586,11 @@ function OnboardingInner() {
               />
             </div>
             <p className="onboarding-hint">
-              Ask your partner for their 6-character code. Languages are set
-              from their profile.
+              Use the 6-character code from your partner. Your name tells the
+              app which side of the pair you are — same code works after you log
+              out.
             </p>
             {error && <p className="form-error">{error}</p>}
-            {joinRecoverable && (
-              <button
-                type="button"
-                className="onboarding-text-link"
-                onClick={startSignIn}
-              >
-                Sign in with your email instead
-              </button>
-            )}
             <button
               type="button"
               className="onboarding-btn"
@@ -595,7 +598,7 @@ function OnboardingInner() {
               onClick={() => void joinCouple()}
             >
               <span className="icon-btn">
-                {loading ? "Joining…" : "Join"}
+                {loading ? "Opening…" : "Continue"}
                 {!loading && <AppIcon icon={ChevronRight} size={14} />}
               </span>
             </button>
@@ -668,18 +671,34 @@ function OnboardingInner() {
 
         {!isJoin && formStep === "partner" && (
           <>
-            <div className="onboarding-field-group">
-              <input
-                className="text-input-field"
-                placeholder="Partner's email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                value={partnerEmail}
-                onChange={(e) => setPartnerEmail(e.target.value)}
-                autoFocus
-              />
+            <div className="onboarding-field-group onboarding-labeled-fields">
+              <label className="onboarding-field-label">
+                Partner&apos;s name
+                <input
+                  className="text-input-field"
+                  placeholder="Their name"
+                  value={partnerName}
+                  onChange={(e) => setPartnerName(e.target.value)}
+                  autoFocus
+                />
+              </label>
+              <label className="onboarding-field-label">
+                Partner&apos;s email
+                <input
+                  className="text-input-field"
+                  placeholder="partner@example.com"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  value={partnerEmail}
+                  onChange={(e) => setPartnerEmail(e.target.value)}
+                />
+              </label>
             </div>
+            <p className="onboarding-hint">
+              We&apos;ll email them the couple code so they can join on their
+              device.
+            </p>
             {error && <p className="form-error">{error}</p>}
             <button
               type="button"
