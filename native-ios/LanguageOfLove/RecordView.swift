@@ -203,6 +203,7 @@ final class RecordViewModel: ObservableObject {
 
     func selectScenario(_ item: ScenarioItem, appModel: AppViewModel) async {
         guard segments.isEmpty else { return }
+        if item.id == scenarioId && !cues.isEmpty { return }
         isLoadingCues = true
         defer { isLoadingCues = false }
         do {
@@ -217,9 +218,14 @@ final class RecordViewModel: ObservableObject {
                 scenarioId: item.id,
                 shuffleScenario: false,
                 entryNumber: lessonNumber,
-                usedPhraseKeys: phraseKeysForDedup(appModel: appModel)
+                usedPhraseKeys: Array(appModel.usedCueKeys())
             )
-            cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            guard !nextCues.isEmpty else {
+                self.error = "No phrases available for \(item.title) right now."
+                return
+            }
+            cues = nextCues
             scenarioId = batch.scenarioId ?? item.id
             scenarioLabel = batch.scenarioLabel ?? item.title
             cueLessonNumber = lessonNumber
