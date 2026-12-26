@@ -63,10 +63,12 @@ export default function ProfileSheet({
   state,
   onClose,
   onSaved,
+  onAvatarSaved,
 }: {
   state: UserCoupleState;
   onClose: () => void;
   onSaved?: () => void;
+  onAvatarSaved?: () => void;
 }) {
   const router = useRouter();
   const member = getMember(state);
@@ -121,7 +123,7 @@ export default function ProfileSheet({
       }
       saveCoupleLocal({ memberId: state.memberId, session: data.session });
       setAvatarUrl(nextUrl || undefined);
-      onSaved?.();
+      (onAvatarSaved ?? onSaved)?.();
     } catch {
       setLangError("Couldn't save profile photo — check your connection.");
     } finally {

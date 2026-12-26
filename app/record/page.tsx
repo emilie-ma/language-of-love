@@ -1095,6 +1095,7 @@ function RecordContent() {
           state={state}
           onClose={() => setProfileOpen(false)}
           onSaved={() => void handleProfileSaved()}
+          onAvatarSaved={refresh}
         />
       )}
       </div>
