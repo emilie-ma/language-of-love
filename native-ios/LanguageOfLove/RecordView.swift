@@ -201,8 +201,12 @@ final class RecordViewModel: ObservableObject {
         }
     }
 
+    var canChangeScenario: Bool {
+        segments.isEmpty && !recorder.isRecording && pendingSegment == nil
+    }
+
     func selectScenario(_ item: ScenarioItem, appModel: AppViewModel) async {
-        guard segments.isEmpty else { return }
+        guard canChangeScenario else { return }
         if item.id == scenarioId && !cues.isEmpty { return }
         isLoadingCues = true
         defer { isLoadingCues = false }
@@ -225,6 +229,7 @@ final class RecordViewModel: ObservableObject {
                 self.error = "No phrases available for \(item.title) right now."
                 return
             }
+            guard canChangeScenario else { return }
             cues = nextCues
             scenarioId = batch.scenarioId ?? item.id
             scenarioLabel = batch.scenarioLabel ?? item.title
@@ -235,7 +240,7 @@ final class RecordViewModel: ObservableObject {
     }
 
     func selectCustomTopic(_ topic: String, appModel: AppViewModel) async {
-        guard segments.isEmpty else { return }
+        guard canChangeScenario else { return }
         isLoadingCues = true
         defer { isLoadingCues = false }
         do {
@@ -253,7 +258,9 @@ final class RecordViewModel: ObservableObject {
                 usedPhraseKeys: phraseKeysForDedup(appModel: appModel),
                 customTopic: topic
             )
-            cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            guard !nextCues.isEmpty, canChangeScenario else { return }
+            cues = nextCues
             scenarioId = batch.scenarioId ?? "custom"
             scenarioLabel = batch.scenarioLabel ?? topic
             cueLessonNumber = lessonNumber
@@ -818,14 +825,14 @@ struct RecordView: View {
                     HStack(alignment: .center) {
                         HStack(spacing: 6) {
                             Button {
-                                guard model.segments.isEmpty else { return }
+                                guard model.canChangeScenario else { return }
                                 showScenarioPicker = true
                             } label: {
                                 HStack(spacing: 5) {
                                     Text(model.scenarioLabel.isEmpty ? "Lesson \(model.lessonNumber)" : model.scenarioLabel)
                                         .font(.caption.weight(.bold))
                                         .lineLimit(1)
-                                    if model.segments.isEmpty {
+                                    if model.canChangeScenario {
                                         Image(systemName: "chevron.down")
                                             .font(.system(size: 9, weight: .bold))
                                     }
@@ -840,7 +847,7 @@ struct RecordView: View {
                                 )
                             }
                             .buttonStyle(.plain)
-                            .disabled(!model.segments.isEmpty)
+                            .disabled(!model.canChangeScenario)
                             .accessibilityLabel("Choose lesson scenario")
                         }
                         Spacer()
