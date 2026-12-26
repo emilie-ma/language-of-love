@@ -515,4 +515,52 @@ describe("POST /api/couple", () => {
     const reuseData = await json<{ signedIn?: boolean }>(reuse);
     expect(reuseData.signedIn).toBe(true);
   });
+
+  it("updateAvatar persists and clears a member profile photo", async () => {
+    const created = await coupleRequest({
+      action: "create",
+      name: "Alex",
+      speaks: "en",
+      learning: "zh-CN",
+      starterEmail: STARTER_EMAIL,
+      partnerEmail: PARTNER_EMAIL,
+    });
+    const { session, memberId } = await json<{
+      session: { coupleId: string };
+      memberId: string;
+    }>(created);
+
+    const sampleAvatar = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/";
+    const setRes = await coupleRequest({
+      action: "updateAvatar",
+      coupleId: session.coupleId,
+      memberId,
+      avatarDataUrl: sampleAvatar,
+    });
+    expect(setRes.status).toBe(200);
+    const updated = await json<{
+      session: { members: { id: string; avatarDataUrl?: string }[] };
+    }>(setRes);
+    expect(updated.session.members[0].avatarDataUrl).toBe(sampleAvatar);
+
+    const badRes = await coupleRequest({
+      action: "updateAvatar",
+      coupleId: session.coupleId,
+      memberId,
+      avatarDataUrl: "https://evil.example/a.png",
+    });
+    expect(badRes.status).toBe(400);
+
+    const clearRes = await coupleRequest({
+      action: "updateAvatar",
+      coupleId: session.coupleId,
+      memberId,
+      avatarDataUrl: "",
+    });
+    expect(clearRes.status).toBe(200);
+    const cleared = await json<{
+      session: { members: { id: string; avatarDataUrl?: string }[] };
+    }>(clearRes);
+    expect(cleared.session.members[0].avatarDataUrl).toBeUndefined();
+  });
 });

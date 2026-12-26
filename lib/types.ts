@@ -22,6 +22,8 @@ export interface CoupleMember {
   speaks: string;
   learning: string;
   role: CoupleRole;
+  /** Compressed base64 data URL (image/jpeg|png|webp) for the member's profile photo. */
+  avatarDataUrl?: string;
 }
 
 export interface CoupleSession {

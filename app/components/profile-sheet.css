@@ -120,18 +120,58 @@
   margin-bottom: 16px;
 }
 
+.profile-sheet-avatar-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
 .profile-sheet-avatar {
-  width: 48px;
-  height: 48px;
+  appearance: none;
+  border: 2px solid rgba(255, 255, 255, 0.92);
+  padding: 0;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
-  background: rgba(224, 122, 95, 0.85);
-  color: white;
-  font-weight: 600;
-  font-size: 15px;
+  background: linear-gradient(135deg, #aec3ff, #c8baf7);
+  color: #252438;
+  font-weight: 700;
+  font-size: 17px;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.profile-sheet-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.profile-sheet-photo-btn,
+.profile-sheet-photo-remove {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 0;
+  cursor: pointer;
+}
+
+.profile-sheet-photo-btn {
+  color: #5e73e0;
+}
+
+.profile-sheet-photo-remove {
+  color: var(--text-muted, #6e6e73);
 }
 
 .profile-sheet-name {

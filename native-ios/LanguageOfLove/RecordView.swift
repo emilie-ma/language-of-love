@@ -201,6 +201,74 @@ final class RecordViewModel: ObservableObject {
         }
     }
 
+    var canChangeScenario: Bool {
+        segments.isEmpty && !recorder.isRecording && pendingSegment == nil
+    }
+
+    func selectScenario(_ item: ScenarioItem, appModel: AppViewModel) async {
+        guard canChangeScenario else { return }
+        if item.id == scenarioId && !cues.isEmpty { return }
+        isLoadingCues = true
+        defer { isLoadingCues = false }
+        do {
+            let spoken = appModel.spokenLanguageCode()
+            let native = appModel.nativeLanguageCode()
+            let variant = effectiveChineseVariant(for: spoken)
+            let batch = try await api.fetchCueBatch(
+                partnerLearning: spoken,
+                speakerNative: native,
+                count: AppConfig.lessonPhraseCount,
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
+                scenarioId: item.id,
+                shuffleScenario: false,
+                entryNumber: lessonNumber,
+                usedPhraseKeys: Array(appModel.usedCueKeys())
+            )
+            let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            guard !nextCues.isEmpty else {
+                self.error = "No phrases available for \(item.title) right now."
+                return
+            }
+            guard canChangeScenario else { return }
+            cues = nextCues
+            scenarioId = batch.scenarioId ?? item.id
+            scenarioLabel = batch.scenarioLabel ?? item.title
+            cueLessonNumber = lessonNumber
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    func selectCustomTopic(_ topic: String, appModel: AppViewModel) async {
+        guard canChangeScenario else { return }
+        isLoadingCues = true
+        defer { isLoadingCues = false }
+        do {
+            let spoken = appModel.spokenLanguageCode()
+            let native = appModel.nativeLanguageCode()
+            let variant = effectiveChineseVariant(for: spoken)
+            let batch = try await api.fetchCueBatch(
+                partnerLearning: spoken,
+                speakerNative: native,
+                count: AppConfig.lessonPhraseCount,
+                chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
+                scenarioId: nil,
+                shuffleScenario: false,
+                entryNumber: lessonNumber,
+                usedPhraseKeys: phraseKeysForDedup(appModel: appModel),
+                customTopic: topic
+            )
+            let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
+            guard !nextCues.isEmpty, canChangeScenario else { return }
+            cues = nextCues
+            scenarioId = batch.scenarioId ?? "custom"
+            scenarioLabel = batch.scenarioLabel ?? topic
+            cueLessonNumber = lessonNumber
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     func shuffleScenario(appModel: AppViewModel) async {
         guard segments.isEmpty else { return }
         isLoadingCues = true
@@ -463,6 +531,7 @@ struct RecordView: View {
     @State private var sentToast = false
     @State private var reviewPlayIndex = 0
     @State private var reviewPlayURL: URL?
+    @State private var showScenarioPicker = false
 
     private var cameraBlocked: Bool {
         !model.recorder.isReady && model.recorder.errorMessage != nil
@@ -616,6 +685,19 @@ struct RecordView: View {
         } message: {
             Text(model.error ?? "")
         }
+        .sheet(isPresented: $showScenarioPicker) {
+            ScenarioPickerView(
+                partnerName: session.partner?.name,
+                partnerAvatarDataUrl: session.partner?.avatarDataUrl,
+                activeScenarioId: model.scenarioId,
+                onSelectScenario: { item in
+                    Task { await model.selectScenario(item, appModel: appModel) }
+                },
+                onSelectCustomTopic: { topic in
+                    Task { await model.selectCustomTopic(topic, appModel: appModel) }
+                }
+            )
+        }
     }
 
     private var topBar: some View {
@@ -742,12 +824,31 @@ struct RecordView: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .center) {
                         HStack(spacing: 6) {
-                            Text("Lesson \(model.lessonNumber)")
-                                .font(.caption.weight(.bold))
+                            Button {
+                                guard model.canChangeScenario else { return }
+                                showScenarioPicker = true
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Text(model.scenarioLabel.isEmpty ? "Lesson \(model.lessonNumber)" : model.scenarioLabel)
+                                        .font(.caption.weight(.bold))
+                                        .lineLimit(1)
+                                    if model.canChangeScenario {
+                                        Image(systemName: "chevron.down")
+                                            .font(.system(size: 9, weight: .bold))
+                                    }
+                                }
                                 .foregroundStyle(.white)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Color.white.opacity(0.22), in: Capsule())
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 5)
+                                .background(
+                                    Capsule()
+                                        .fill(LOLTheme.periwinkle.opacity(0.32))
+                                        .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(!model.canChangeScenario)
+                            .accessibilityLabel("Choose lesson scenario")
                         }
                         Spacer()
                         Text("Phrase \(model.phraseNumber) of \(AppConfig.lessonPhraseCount)")
