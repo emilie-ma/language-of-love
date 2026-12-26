@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { AppIcon, LanguageBadge, LogOut, X } from "./AppIcons";
@@ -28,6 +28,35 @@ function initials(name: string): string {
     .map((p) => p[0]?.toUpperCase() ?? "")
     .join("");
   return letters || "?";
+}
+
+function resizeImageToJpegDataUrl(file: File, maxSide = 256): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Could not read file"));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Invalid image"));
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const target = Math.min(side, maxSide);
+        const canvas = document.createElement("canvas");
+        canvas.width = target;
+        canvas.height = target;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          reject(new Error("Canvas unavailable"));
+          return;
+        }
+        const sx = (img.width - side) / 2;
+        const sy = (img.height - side) / 2;
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, target, target);
+        resolve(canvas.toDataURL("image/jpeg", 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export default function ProfileSheet({
@@ -58,7 +87,59 @@ export default function ProfileSheet({
   const [pendingTeaching, setPendingTeaching] = useState<string | null>(null);
   const [savingLang, setSavingLang] = useState(false);
   const [langError, setLangError] = useState<string | null>(null);
+  const [avatarUrl, setAvatarUrl] = useState<string | undefined>(
+    () => member?.avatarDataUrl,
+  );
+  const [savingAvatar, setSavingAvatar] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const learning = normalizeLangCode(member?.learning);
+
+  const persistAvatar = async (nextUrl: string) => {
+    if (!member || savingAvatar) return;
+    setSavingAvatar(true);
+    setLangError(null);
+    try {
+      const res = await fetch("/api/couple", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "updateAvatar",
+          coupleId: state.session.coupleId,
+          memberId: state.memberId,
+          avatarDataUrl: nextUrl,
+        }),
+      });
+      const { ok, data } = await parseApiJson<{
+        session?: UserCoupleState["session"];
+        error?: string;
+      }>(res);
+      if (!ok || !data.session) {
+        setLangError(
+          apiErrorMessage(data, "Couldn't save profile photo — try again."),
+        );
+        return;
+      }
+      saveCoupleLocal({ memberId: state.memberId, session: data.session });
+      setAvatarUrl(nextUrl || undefined);
+      onSaved?.();
+    } catch {
+      setLangError("Couldn't save profile photo — check your connection.");
+    } finally {
+      setSavingAvatar(false);
+    }
+  };
+
+  const handleAvatarFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const dataUrl = await resizeImageToJpegDataUrl(file);
+      await persistAvatar(dataUrl);
+    } catch {
+      setLangError("Could not process that image — pick a JPEG or PNG photo.");
+    }
+  };
 
   useEffect(() => {
     setMounted(true);
@@ -179,8 +260,50 @@ export default function ProfileSheet({
 
         {member && (
           <div className="profile-sheet-user">
-            <div className="profile-sheet-avatar" aria-hidden>
-              {initials(member.name)}
+            <div className="profile-sheet-avatar-col">
+              <button
+                type="button"
+                className="profile-sheet-avatar"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={savingAvatar}
+                aria-label="Change profile photo"
+              >
+                {avatarUrl ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={avatarUrl} alt={member.name} />
+                ) : (
+                  initials(member.name)
+                )}
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(e) => void handleAvatarFile(e)}
+                hidden
+              />
+              <button
+                type="button"
+                className="profile-sheet-photo-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={savingAvatar}
+              >
+                {savingAvatar
+                  ? "Saving…"
+                  : avatarUrl
+                    ? "Change"
+                    : "Add photo"}
+              </button>
+              {avatarUrl && (
+                <button
+                  type="button"
+                  className="profile-sheet-photo-remove"
+                  onClick={() => void persistAvatar("")}
+                  disabled={savingAvatar}
+                >
+                  Remove
+                </button>
+              )}
             </div>
             <div className="profile-sheet-user-meta">
               <div className="profile-sheet-name">{member.name}</div>

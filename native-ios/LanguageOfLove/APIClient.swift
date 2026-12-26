@@ -163,6 +163,17 @@ struct APIClient {
         return res.session
     }
 
+    /// Persist or clear a compressed base64 profile photo for the member.
+    func updateAvatar(coupleId: String, memberId: String, avatarDataUrl: String?) async throws -> CoupleSession {
+        let res: CoupleFetchResponse = try await request("/api/couple", method: "POST", body: [
+            "action": "updateAvatar",
+            "coupleId": coupleId,
+            "memberId": memberId,
+            "avatarDataUrl": avatarDataUrl ?? "",
+        ])
+        return res.session
+    }
+
     enum SendInviteOutcome {
         case sent
         case notConfigured
@@ -296,7 +307,8 @@ struct APIClient {
         scenarioId: String? = nil,
         shuffleScenario: Bool = false,
         entryNumber: Int? = nil,
-        usedPhraseKeys: [String]? = nil
+        usedPhraseKeys: [String]? = nil,
+        customTopic: String? = nil
     ) async throws -> CueBatchResponse {
         var body: [String: Any] = [
             "partnerLearning": partnerLearning,
@@ -317,6 +329,9 @@ struct APIClient {
         }
         if let usedPhraseKeys, !usedPhraseKeys.isEmpty {
             body["usedPhraseKeys"] = usedPhraseKeys
+        }
+        if let customTopic, !customTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["customTopic"] = customTopic.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         return try await request("/api/cue-batch", method: "POST", body: body)
     }

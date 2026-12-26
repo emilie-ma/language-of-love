@@ -14,6 +14,7 @@ struct CoupleMember: Codable, Identifiable, Equatable {
     let speaks: String
     let learning: String
     let role: CoupleRole
+    var avatarDataUrl: String?
 }
 
 struct CoupleSession: Codable, Equatable {
