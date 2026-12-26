@@ -70,4 +70,22 @@ describe("POST /api/cue-batch", () => {
     }>(res);
     expect(data.cues.every((c) => c.ruby == null)).toBe(true);
   });
+
+  it("returns 503 instead of unrelated static prompts when customTopic has no AI key", async () => {
+    const prevKey = process.env.OPENAI_API_KEY;
+    delete process.env.OPENAI_API_KEY;
+    try {
+      const res = await cueBatchRequest({
+        partnerLearning: "es",
+        speakerNative: "en",
+        count: 4,
+        customTopic: "Ordering boba",
+      });
+      expect(res.status).toBe(503);
+      const data = await json<{ error?: string }>(res);
+      expect(data.error).toMatch(/Custom lessons/i);
+    } finally {
+      if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+    }
+  });
 });

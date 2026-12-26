@@ -215,6 +215,15 @@ export async function POST(request: Request) {
       throw new Error("no key");
     }
   } catch {
+    if (customTopic) {
+      return NextResponse.json(
+        {
+          error:
+            "Custom lessons are unavailable right now — try a preset scenario instead.",
+        },
+        { status: 503 },
+      );
+    }
     // Static fallback — skip any phrases that were used in prior lessons.
     const staticAll = pickStaticConversationBatch(
       scenario.id,
