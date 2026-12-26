@@ -28,7 +28,15 @@ async function refreshCoupleSession(
       const prev = state.session.members.find((p) => p.id === m.id);
       return prev && (prev.speaks !== m.speaks || prev.learning !== m.learning);
     });
-    if (!membersJoined && !codeChanged && !languagesChanged) return null;
+    const avatarsChanged = data.session.members.some((m) => {
+      const prev = state.session.members.find((p) => p.id === m.id);
+      return (
+        prev && (prev.avatarDataUrl ?? "") !== (m.avatarDataUrl ?? "")
+      );
+    });
+    if (!membersJoined && !codeChanged && !languagesChanged && !avatarsChanged) {
+      return null;
+    }
 
     const next = { memberId: state.memberId, session: data.session };
     saveCoupleLocal(next);
