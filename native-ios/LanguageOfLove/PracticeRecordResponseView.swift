@@ -24,6 +24,10 @@ struct PracticeRecordResponseView: View {
     @State private var scoring = false
     @State private var scoreError: String?
 
+    /// Draggable review sheet height (set from geometry on appear).
+    @State private var sheetHeight: CGFloat = 320
+    @State private var dragStartHeight: CGFloat = 0
+
     private let api = APIClient()
 
     var body: some View {
@@ -113,7 +117,6 @@ struct PracticeRecordResponseView: View {
             .allowsHitTesting(false)
 
             VStack(spacing: 0) {
-                // Top bar: close + flash
                 HStack {
                     Button {
                         dismiss()
@@ -131,7 +134,6 @@ struct PracticeRecordResponseView: View {
                 .padding(.horizontal, 4)
                 .padding(.top, 8)
 
-                // Phrase overlay
                 phraseOverlay
                     .padding(.top, 8)
 
@@ -146,7 +148,6 @@ struct PracticeRecordResponseView: View {
                         .padding(.bottom, 8)
                 }
 
-                // Seconds counter (visible only while recording)
                 ZStack {
                     if recorder.isRecording {
                         Text("\(Int(recordingSeconds))s")
@@ -208,46 +209,104 @@ struct PracticeRecordResponseView: View {
 
     @ViewBuilder
     private var phraseOverlay: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(spacing: 10) {
+            if let english = englishHint {
+                Text(english)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if !breakdown.isEmpty {
-                PhraseBreakdownListView(
+                PhraseBreakdownInlineView(
                     phrase: responsePhrase,
                     words: breakdown,
                     isChinese: isChinese,
                     variant: chineseVariant,
-                    overallTranslation: phraseHint,
-                    colorScheme: .onDark
+                    overallTranslation: nil,
+                    colorScheme: .onDark,
+                    hidePhraseHeader: true,
+                    englishOnTop: false
                 )
+                .frame(maxWidth: .infinity, alignment: .center)
             } else {
-                // No breakdown yet — show phrase + hint as plain text.
                 Text(responsePhrase)
                     .font(.title2.bold())
                     .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
                     .fixedSize(horizontal: false, vertical: true)
-                if let hint = phraseHint, !hint.isEmpty {
-                    Text(hint)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.white.opacity(0.65))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
             }
 
-            // Speaker button — hear how the phrase sounds in the target language.
             if !responsePhrase.isEmpty && !langCode.isEmpty {
                 SpeechButton(
                     phrase: responsePhrase,
                     langCode: langCode,
                     size: 38,
-                    colorScheme: .onDark
+                    colorScheme: .onDark,
+                    onWillSpeak: { PlayerCoordinator.shared.pauseAll() }
                 )
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .background(.black.opacity(0.50))
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal, 16)
+    }
+
+    private var englishHint: String? {
+        guard SharedGloss.isLikelyEnglish(phraseHint) else { return nil }
+        return phraseHint?.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @ViewBuilder
+    private var reviewPhraseContent: some View {
+        VStack(spacing: 10) {
+            if let english = englishHint {
+                Text(english)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !breakdown.isEmpty {
+                PhraseBreakdownInlineView(
+                    phrase: responsePhrase,
+                    words: breakdown,
+                    isChinese: isChinese,
+                    variant: chineseVariant,
+                    overallTranslation: nil,
+                    colorScheme: .onDark,
+                    hidePhraseHeader: true,
+                    englishOnTop: false
+                )
+                .frame(maxWidth: .infinity, alignment: .center)
+            } else {
+                Text(responsePhrase)
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if !responsePhrase.isEmpty && !langCode.isEmpty {
+                SpeechButton(
+                    phrase: responsePhrase,
+                    langCode: langCode,
+                    size: 38,
+                    colorScheme: .onDark,
+                    onWillSpeak: { PlayerCoordinator.shared.pauseAll() }
+                )
+            }
+        }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -283,20 +342,47 @@ struct PracticeRecordResponseView: View {
 
     @ViewBuilder
     private func reviewView(url: URL) -> some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
+        GeometryReader { geo in
+            let maxSheet = geo.size.height * 0.80
+            let minSheet = max(geo.size.height * 0.22, 200)
 
-            VStack(spacing: 0) {
+            ZStack(alignment: .bottom) {
                 ClipFillPlayerRepresentable(url: url)
-                    .aspectRatio(9.0 / 16.0, contentMode: .fit)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                    .ignoresSafeArea()
 
-                Spacer(minLength: 0)
+                reviewBottomSheet(
+                    url: url,
+                    minHeight: minSheet,
+                    maxHeight: maxSheet
+                )
+            }
+            .onAppear {
+                if sheetHeight < minSheet || sheetHeight > maxSheet {
+                    sheetHeight = min(maxSheet * 0.55, maxSheet)
+                }
+            }
+        }
+        .ignoresSafeArea()
+    }
 
-                VStack(spacing: 12) {
-                    scorePanel
-                    phraseOverlay
+    @ViewBuilder
+    private func reviewBottomSheet(
+        url: URL,
+        minHeight: CGFloat,
+        maxHeight: CGFloat
+    ) -> some View {
+        VStack(spacing: 0) {
+            VStack(spacing: 12) {
+                sheetDragHandle
+                scorePanel
+            }
+            .padding(.horizontal, 20)
+            .contentShape(Rectangle())
+            .gesture(reviewSheetDragGesture(minHeight: minHeight, maxHeight: maxHeight))
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    reviewPhraseContent
 
                     HStack(spacing: 16) {
                         Button("Re-record") {
@@ -317,10 +403,69 @@ struct PracticeRecordResponseView: View {
                         .tint(LOLTheme.accent)
                         .disabled(scoring)
                     }
+                    .padding(.top, 4)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 20)
+                .padding(.horizontal, 20)
+                .padding(.bottom, max(24, 12))
             }
         }
+        .frame(height: sheetHeight)
+        .frame(maxWidth: .infinity)
+        .background {
+            ZStack {
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.55),
+                        Color.black.opacity(0.88),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                Rectangle()
+                    .fill(.ultraThinMaterial)
+                    .opacity(0.35)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 24, y: -4)
+    }
+
+    private var sheetDragHandle: some View {
+        Capsule()
+            .fill(Color.white.opacity(0.42))
+            .frame(width: 36, height: 5)
+            .padding(.top, 10)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+    }
+
+    private func reviewSheetDragGesture(minHeight: CGFloat, maxHeight: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                if dragStartHeight == 0 {
+                    dragStartHeight = sheetHeight
+                }
+                let next = dragStartHeight - value.translation.height
+                sheetHeight = min(max(next, minHeight), maxHeight)
+            }
+            .onEnded { value in
+                dragStartHeight = 0
+                let mid = (minHeight + maxHeight) / 2
+                let velocity = value.predictedEndTranslation.height
+                withAnimation(.spring(response: 0.38, dampingFraction: 0.86)) {
+                    if velocity > 80 {
+                        sheetHeight = minHeight
+                    } else if velocity < -80 {
+                        sheetHeight = maxHeight
+                    } else {
+                        sheetHeight = sheetHeight >= mid ? maxHeight : minHeight
+                    }
+                }
+            }
     }
 }

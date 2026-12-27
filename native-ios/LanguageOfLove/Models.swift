@@ -112,6 +112,27 @@ struct Lesson: Codable, Identifiable, Equatable {
     var practiceProgress: Int?
 }
 
+extension Lesson {
+    /// Drop bulky video payloads before persisting in UserDefaults.
+    func strippedForCache() -> Lesson {
+        var copy = self
+        copy.videoDataUrl = nil
+        if let segs = copy.segments {
+            copy.segments = segs.map { seg in
+                LessonSegment(
+                    id: seg.id,
+                    videoBase64: "",
+                    durationMs: seg.durationMs,
+                    thumbnailBase64: nil,
+                    transcript: seg.transcript,
+                    videoMime: seg.videoMime
+                )
+            }
+        }
+        return copy
+    }
+}
+
 struct RubyCharPair: Codable, Equatable {
     let char: String
     let py: String

@@ -42,14 +42,6 @@ export const LANGUAGES: readonly LanguageOption[] = [
   { code: "ru", displayName: "Russian", speechRecognitionLang: "ru-RU" },
   { code: "tr", displayName: "Turkish", speechRecognitionLang: "tr-TR" },
   { code: "vi", displayName: "Vietnamese", speechRecognitionLang: "vi-VN" },
-  { code: "id", displayName: "Indonesian", speechRecognitionLang: "id-ID" },
-  { code: "nl", displayName: "Dutch", speechRecognitionLang: "nl-NL" },
-  { code: "pl", displayName: "Polish", speechRecognitionLang: "pl-PL" },
-  { code: "sv", displayName: "Swedish", speechRecognitionLang: "sv-SE" },
-  { code: "el", displayName: "Greek", speechRecognitionLang: "el-GR" },
-  { code: "he", displayName: "Hebrew", speechRecognitionLang: "he-IL" },
-  { code: "th", displayName: "Thai", speechRecognitionLang: "th-TH" },
-  { code: "uk", displayName: "Ukrainian", speechRecognitionLang: "uk-UA" },
 ] as const;
 
 /** Picker list for onboarding + record — excludes legacy `zh`. */
@@ -81,14 +73,6 @@ const ABBREV: Record<string, string> = {
   ru: "RU",
   tr: "TR",
   vi: "VI",
-  id: "ID",
-  nl: "NL",
-  pl: "PL",
-  sv: "SV",
-  el: "EL",
-  he: "HE",
-  th: "TH",
-  uk: "UK",
 };
 
 export function normalizeLangCode(code: string | undefined): string {

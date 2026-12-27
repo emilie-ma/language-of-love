@@ -55,8 +55,9 @@ export const MAX_SEGMENT_SECONDS = 8;
 /** Hard ceiling — each lesson is exactly four phrases. */
 const MAX_SEGMENTS = 4;
 const TARGET_SEGMENTS = 4;
-const VIDEO_BITS_PER_SECOND = 500_000;
-const AUDIO_BITS_PER_SECOND = 64_000;
+/** ~1.2 Mbps keeps short portrait clips sharp while 4 segments still fit upload caps. */
+const VIDEO_BITS_PER_SECOND = 1_200_000;
+const AUDIO_BITS_PER_SECOND = 96_000;
 const MAX_SR_RESTARTS = 5;
 const SR_TAIL_MS = 180;
 

@@ -3,26 +3,41 @@ import Foundation
 
 enum VideoSegmentEncoder {
     /// Raw MP4 bytes per clip — four clips + JSON must stay under Vercel's ~4.5MB body cap.
-    static let maxRawBytesPerSegment = 700_000
+    /// Kept tight on size, but we prefer higher-resolution presets that still fit.
+    static let maxRawBytesPerSegment = 780_000
 
-    /// Compress a recorded clip for upload. Tries progressively smaller export presets.
+    /// Compress a recorded clip for upload.
+    /// Tries sharper portrait-friendly presets first; only falls back to soft
+    /// 480p / LowQuality when the clip won't fit the upload budget.
     static func compressedMP4(from sourceURL: URL) async throws -> Data {
         let presets = [
+            AVAssetExportPreset1280x720,
+            AVAssetExportPreset960x540,
+            AVAssetExportPresetMediumQuality,
             AVAssetExportPreset640x480,
             AVAssetExportPresetLowQuality,
         ]
 
+        var bestUnderBudget: Data?
         var smallest: Data?
+
         for preset in presets {
             guard let data = try await exportMP4(from: sourceURL, preset: preset) else { continue }
-            if data.count <= maxRawBytesPerSegment {
-                return data
-            }
             if smallest == nil || data.count < smallest!.count {
                 smallest = data
             }
+            if data.count <= maxRawBytesPerSegment {
+                // First (highest quality) preset that fits wins.
+                if bestUnderBudget == nil {
+                    bestUnderBudget = data
+                    break
+                }
+            }
         }
 
+        if let bestUnderBudget, !bestUnderBudget.isEmpty {
+            return bestUnderBudget
+        }
         if let smallest, !smallest.isEmpty {
             return smallest
         }

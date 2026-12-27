@@ -18,6 +18,7 @@ final class SpeechPlayer: NSObject, ObservableObject {
 
     func speak(_ text: String, langCode: String) {
         synthesizer.stopSpeaking(at: .immediate)
+        PlayerCoordinator.shared.pauseAll()
         let utterance = AVSpeechUtterance(string: text)
         let locale = bcp47(langCode)
         utterance.voice = AVSpeechSynthesisVoice(language: locale)

@@ -403,10 +403,11 @@ ${charRule}
 Include tone-marked pinyin with spaces between syllables (e.g. "jīn tiān").
 
 Return ONLY JSON: { "overallTranslation": string, "words": [ { "gloss": string, "hanzi": string, "pinyin": string, "startChar": number, "endChar": number } ] }
-- overallTranslation: a natural, idiomatic ${langName(learnerNative)} translation of the ENTIRE phrase.
+- overallTranslation: a natural, idiomatic ${langName(learnerNative)} translation of the ENTIRE phrase (required — like Duolingo's sentence meaning above the breakdown).
 - startChar/endChar are character indices in the original phrase string (0-based).
 - Cover the full phrase without gaps or overlaps.
 - Split into intuitive learner chunks (e.g. 你好, 请问, 有, 两个, 人, 用的, 桌子, 吗) — NOT one character per word unless unavoidable.
+- Every CJK chunk MUST include tone-marked pinyin (never empty) — one syllable per character, space-separated for multi-character chunks.
 - gloss: short meaning in ${langName(learnerNative)} IN CONTEXT (e.g. "hi/hello", "may I ask", "have"). Every gloss must convey the chunk's meaning in this sentence — never copy the hanzi itself.`;
 }
 

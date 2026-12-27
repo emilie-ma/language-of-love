@@ -13,7 +13,8 @@
     "ios:open": "npx cap open ios",
     "ios:dev": "CAPACITOR_SERVER_URL=http://localhost:3000 npx cap run ios",
     "ios": "npm run ios:sync && npm run ios:open",
-    "ios:native:open": "open native-ios/LanguageOfLove.xcodeproj"
+    "ios:native:open": "open native-ios/LanguageOfLove.xcodeproj",
+    "ios:native:sync": "bash scripts/sync-ios-to-xcode.sh"
   },
   "dependencies": {
     "@capacitor/cli": "^8.3.4",

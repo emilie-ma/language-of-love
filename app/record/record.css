@@ -36,6 +36,13 @@
   background: #050505;
 }
 
+.app-record-immersive .cam-phone-frame {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  min-height: 0;
+}
+
 @media (min-width: 720px) {
   .cam-phone-frame {
     max-height: min(calc(100dvh - 88px), 920px);
@@ -43,6 +50,17 @@
     border-radius: 24px;
     box-shadow: 0 24px 60px rgba(255, 100, 130, 0.18);
     flex: 0 1 auto;
+  }
+
+  .app-record-immersive .cam-phone-frame {
+    max-width: none;
+    width: 100%;
+    max-height: none;
+    aspect-ratio: unset;
+    border-radius: 0;
+    box-shadow: none;
+    flex: 1 1 auto;
+    min-height: 0;
   }
 }
 
@@ -591,6 +609,17 @@
   line-height: 1;
   padding-bottom: 2px;
 }
+.cam-cue-english-def {
+  font-size: clamp(15px, 4vw, 17px);
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgba(255, 255, 255, 0.92);
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  text-align: center;
+}
 .cam-cue-bare-hint {
   font-size: 17px;
   font-weight: 400;
@@ -742,7 +771,7 @@
 }
 .cam-record-ring .ring-fg {
   fill: none;
-  stroke: var(--text, #1C1C1E);
+  stroke: #fc66ac;
   stroke-width: 4;
   stroke-linecap: round;
   transition: stroke-dashoffset 0.95s linear;
@@ -753,7 +782,7 @@
   left: 50%;
   width: 56px;
   height: 56px;
-  background: var(--text, #1C1C1E);
+  background: #fc66ac;
   border-radius: 50%;
   border: 3px solid rgba(255, 255, 255, 0.85);
   transform: translate(-50%, -50%);

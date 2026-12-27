@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AccuracyGauge from "./AccuracyGauge";
 import ChineseText from "./ChineseText";
-import PhraseBreakdownList from "./PhraseBreakdownList";
+import PhraseBreakdownInline from "./PhraseBreakdownInline";
 import SegmentVideo from "./SegmentVideo";
 import SpeechButton from "./SpeechButton";
 import { staticTranslationForPhrase } from "@/lib/conversation-scripts";
+import { getPartner, getStoredCouple } from "@/lib/couple-client";
+import { isLikelyEnglishGloss } from "@/lib/lesson-translations";
 import { drillStepLabel, type PracticeDrill } from "@/lib/lesson-practice";
 import { usePracticeRecording } from "@/lib/use-practice-recording";
 import { segmentIndexForPhrase } from "@/lib/lesson-utils";
@@ -17,6 +19,13 @@ import type {
   LessonSegment,
   WordBreakdown,
 } from "@/lib/types";
+
+function partnerSaidLabel(_lesson: Lesson): string {
+  const state = getStoredCouple();
+  const partner = state ? getPartner(state) : null;
+  const first = partner?.name?.trim().split(/\s+/)[0];
+  return first ? `${first} said:` : "Your partner said:";
+}
 
 interface PartnerPracticeDrillProps {
   lesson: Lesson;
@@ -107,107 +116,190 @@ export default function PartnerPracticeDrill({
   // Whole-phrase translation of the response line — saved with the lesson
   // cues, or recovered from the static scripts for older lessons.
   const responseHint =
-    responseTranslation?.trim() ||
-    drill.entry.partnerLineHint?.trim() ||
-    staticTranslationForPhrase(drill.responsePhrase, lesson.glossLang ?? "en") ||
+    (isLikelyEnglishGloss(responseTranslation) ? responseTranslation!.trim() : null) ||
+    (isLikelyEnglishGloss(drill.entry.partnerLineHint)
+      ? drill.entry.partnerLineHint!.trim()
+      : null) ||
+    staticTranslationForPhrase(drill.responsePhrase, "en") ||
     null;
+
+  const partnerTranslation = isLikelyEnglishGloss(phraseTranslation)
+    ? phraseTranslation
+    : null;
 
   const langCode = lesson.phraseLang ?? "en";
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  const [sheetHeight, setSheetHeight] = useState(320);
+  const dragStartRef = useRef<{ height: number; y: number } | null>(null);
+
+  useEffect(() => {
+    const shell = shellRef.current;
+    if (!shell) return;
+    const maxSheet = shell.clientHeight * 0.8;
+    const minSheet = Math.max(shell.clientHeight * 0.22, 200);
+    setSheetHeight((h) => {
+      if (h < minSheet || h > maxSheet) {
+        return Math.min(maxSheet * 0.55, maxSheet);
+      }
+      return h;
+    });
+  }, [step]);
+
+  const onSheetPointerDown = (e: React.PointerEvent) => {
+    dragStartRef.current = { height: sheetHeight, y: e.clientY };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const onSheetPointerMove = (e: React.PointerEvent) => {
+    const start = dragStartRef.current;
+    const shell = shellRef.current;
+    if (!start || !shell) return;
+    const maxSheet = shell.clientHeight * 0.8;
+    const minSheet = Math.max(shell.clientHeight * 0.22, 200);
+    const next = start.height + (start.y - e.clientY);
+    setSheetHeight(Math.min(maxSheet, Math.max(minSheet, next)));
+  };
+
+  const onSheetPointerUp = (e: React.PointerEvent) => {
+    const shell = shellRef.current;
+    const start = dragStartRef.current;
+    dragStartRef.current = null;
+    if (!shell || !start) return;
+    const maxSheet = shell.clientHeight * 0.8;
+    const minSheet = Math.max(shell.clientHeight * 0.22, 200);
+    const mid = (minSheet + maxSheet) / 2;
+    const delta = start.y - e.clientY;
+    setSheetHeight(
+      delta > 40 ? maxSheet : delta < -40 ? minSheet : sheetHeight >= mid ? maxSheet : minSheet,
+    );
+  };
+
   return (
-    <div className="partner-practice">
-      <div className="partner-practice-progress">
-        <div
-          className="partner-practice-progress-fill"
-          style={{ width: `${progress}%` }}
-        />
-      </div>
-
-      <p className="partner-practice-step">{stepLabel}</p>
-
+    <div className="partner-practice-fullscreen" ref={shellRef}>
       {segment ? (
-        <SegmentVideo
-          lessonId={lesson.id}
-          segment={segment}
-          segmentIndex={clipIndex ?? drill.phraseIndex}
-          className="partner-practice-video"
-        />
-      ) : null}
+        <div className="partner-practice-video-bg">
+          <SegmentVideo
+            lessonId={lesson.id}
+            segment={segment}
+            segmentIndex={clipIndex ?? drill.phraseIndex}
+            className="partner-practice-video-fill"
+            autoPlay
+            muted
+            controls={false}
+          />
+        </div>
+      ) : (
+        <div className="partner-practice-video-bg partner-practice-video-empty" />
+      )}
 
-      <div className="partner-practice-phrase">
-        <div className="partner-practice-label-row">
-          <p className="partner-practice-context-label">Your partner said:</p>
-          <SpeechButton phrase={drill.phrase} langCode={langCode} />
+      <div
+        className="partner-practice-sheet"
+        style={{ height: sheetHeight }}
+      >
+        <div
+          className="partner-practice-sheet-handle-row"
+          onPointerDown={onSheetPointerDown}
+          onPointerMove={onSheetPointerMove}
+          onPointerUp={onSheetPointerUp}
+          onPointerCancel={onSheetPointerUp}
+        >
+          <div className="partner-practice-sheet-handle" aria-hidden />
+          <div className="partner-practice-progress">
+            <div
+              className="partner-practice-progress-fill"
+              style={{ width: `${progress}%` }}
+            />
+          </div>
+          <p className="partner-practice-step">{stepLabel}</p>
         </div>
 
-        {breakdownLoading && !hasBreakdown ? (
-          <p className="partner-practice-loading">Loading vocabulary…</p>
-        ) : hasBreakdown ? (
-          <PhraseBreakdownList
-            phrase={drill.phrase}
-            words={breakdown!}
-            isChinese={isChineseLesson}
-            variant={viewVariant}
-            overallTranslation={phraseTranslation}
-            colorScheme="onLight"
-          />
-        ) : (
-          <div className="partner-practice-phrase-card">
-            <div className="partner-practice-main-text">
-              <ChineseText
-                text={drill.phrase}
+        <div className="partner-practice-sheet-scroll">
+          <div className="partner-practice-phrase">
+            <div className="partner-practice-label-row">
+              <p className="partner-practice-context-label">
+                {partnerSaidLabel(lesson)}
+              </p>
+              <SpeechButton phrase={drill.phrase} langCode={langCode} colorScheme="onDark" />
+            </div>
+
+            {breakdownLoading && !hasBreakdown ? (
+              <p className="partner-practice-loading">Loading vocabulary…</p>
+            ) : hasBreakdown ? (
+              <PhraseBreakdownInline
+                phrase={drill.phrase}
+                words={breakdown!}
                 isChinese={isChineseLesson}
                 variant={viewVariant}
-                className="partner-phrase-size"
+                overallTranslation={partnerTranslation}
+                colorScheme="onDark"
+                hidePhraseHeader
+                englishOnTop
               />
-            </div>
-            {phraseTranslation ? (
-              <p className="partner-practice-meaning">{phraseTranslation}</p>
-            ) : translating ? (
-              <p className="partner-practice-loading">Loading meaning…</p>
-            ) : null}
+            ) : (
+              <>
+                {partnerTranslation ? (
+                  <p className="partner-practice-meaning partner-practice-meaning-dark partner-practice-meaning-top">
+                    {partnerTranslation}
+                  </p>
+                ) : translating ? (
+                  <p className="partner-practice-loading">Loading meaning…</p>
+                ) : null}
+                <div className="partner-practice-main-text">
+                  <ChineseText
+                    text={drill.phrase}
+                    isChinese={isChineseLesson}
+                    variant={viewVariant}
+                    className="partner-phrase-size partner-phrase-size-dark"
+                  />
+                </div>
+              </>
+            )}
           </div>
-        )}
-      </div>
 
-      {responseDiffers ? (
-        <div className="partner-practice-response-target">
-          <div className="partner-practice-label-row">
-            <p className="partner-practice-context-label">Your response:</p>
-            <SpeechButton phrase={drill.responsePhrase} langCode={langCode} />
-          </div>
-          {responseBreakdown?.length ? (
-            <PhraseBreakdownList
-              phrase={drill.responsePhrase}
-              words={responseBreakdown}
-              isChinese={isChineseLesson}
-              variant={viewVariant}
-              overallTranslation={responseHint}
-              colorScheme="onLight"
-            />
-          ) : (
-            <div className="partner-practice-phrase-card">
-              <div className="partner-practice-main-text">
-                <ChineseText
-                  text={drill.responsePhrase}
-                  isChinese={isChineseLesson}
-                  variant={viewVariant}
-                  className="partner-phrase-size"
-                />
+          {responseDiffers ? (
+            <>
+              <hr className="partner-practice-divider" />
+              <div className="partner-practice-response-target">
+                <div className="partner-practice-label-row">
+                  <p className="partner-practice-context-label">
+                    now you respond with:
+                  </p>
+                  <SpeechButton phrase={drill.responsePhrase} langCode={langCode} colorScheme="onDark" />
+                </div>
+                {responseBreakdown?.length ? (
+                  <PhraseBreakdownInline
+                    phrase={drill.responsePhrase}
+                    words={responseBreakdown}
+                    isChinese={isChineseLesson}
+                    variant={viewVariant}
+                    overallTranslation={responseHint}
+                    colorScheme="onDark"
+                    hidePhraseHeader
+                    englishOnTop
+                  />
+                ) : (
+                  <>
+                    {responseHint ? (
+                      <p className="partner-practice-meaning partner-practice-meaning-dark partner-practice-meaning-top">
+                        {responseHint}
+                      </p>
+                    ) : null}
+                    <div className="partner-practice-main-text">
+                      <ChineseText
+                        text={drill.responsePhrase}
+                        isChinese={isChineseLesson}
+                        variant={viewVariant}
+                        className="partner-phrase-size partner-phrase-size-dark"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
-              {responseHint ? (
-                <p className="partner-practice-meaning">{responseHint}</p>
-              ) : null}
-            </div>
-          )}
-        </div>
-      ) : null}
+            </>
+          ) : null}
 
-      <div className="partner-practice-record-block">
-        <p className="partner-practice-hint">
-          Watch your partner, then record yourself saying your response in their
-          language.
-        </p>
+          <div className="partner-practice-record-block">
 
         {recorder.status === "recording" || recorder.status === "requesting" ? (
           <div className="practice-rec-live">
@@ -309,6 +401,8 @@ export default function PartnerPracticeDrill({
       >
         {step + 1 >= drills.length ? "Finish lesson" : "Next phrase"}
       </button>
+        </div>
+      </div>
     </div>
   );
 }

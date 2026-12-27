@@ -1,6 +1,22 @@
 import type { Lesson, LessonSegment, UserCoupleState } from "./types";
 import { getMember } from "./couple-client";
 
+/** Drop bulky video payloads before persisting lessons in localStorage. */
+export function stripLessonForCache(lesson: Lesson): Lesson {
+  const stripped: Lesson = { ...lesson, videoDataUrl: undefined };
+  if (stripped.segments?.length) {
+    stripped.segments = stripped.segments.map((seg) => ({
+      id: seg.id,
+      durationMs: seg.durationMs,
+      transcript: seg.transcript,
+      videoMime: seg.videoMime,
+      videoBase64: "",
+      thumbnailBase64: undefined,
+    }));
+  }
+  return stripped;
+}
+
 /** Auto-generated welcome lesson — hidden from inbox. */
 export function isStarterLesson(lesson: Lesson): boolean {
   return lesson.kind === "starter" || lesson.topic === "starter";

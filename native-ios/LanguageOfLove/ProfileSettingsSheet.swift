@@ -110,20 +110,11 @@ struct ProfileSettingsSheet: View {
                         .tint(LOLTheme.accent)
                         .disabled(displayInviteCode == "······")
 
-                        Text(
-                            linked
-                                ? "Both of you use this code. Log out, tap Signing back in, then enter your name + code to switch sides."
-                                : "Share this code with your partner so they can tap Join partner."
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(LOLTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        Text("Copy this code to sign in and out.")
+                            .font(.footnote)
+                            .foregroundStyle(LOLTheme.textSecondary)
                     }
                     .padding(.top, 4)
-
-                    Text("Change the language you teach if you picked the wrong one during setup.")
-                        .font(.subheadline)
-                        .foregroundStyle(LOLTheme.textSecondary)
 
                     LanguagePickerRow(label: "I'm teaching", selection: $speaks, otherSelection: .constant(learning))
 
@@ -155,15 +146,6 @@ struct ProfileSettingsSheet: View {
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
                                 .stroke(LOLTheme.textSecondary.opacity(0.15), lineWidth: 1)
                         )
-
-                        Text(
-                            (linked ? session.partner?.name : nil).map {
-                                "\($0) decides this — it's whatever they're teaching you."
-                            } ?? "Your partner decides this — it's whatever they teach you."
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(LOLTheme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(24)

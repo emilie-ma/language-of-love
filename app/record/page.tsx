@@ -79,6 +79,8 @@ import {
   currentPhraseNumber,
   phraseQueueIndex,
 } from "@/lib/record-phrase-index";
+import { isLikelyEnglishGloss } from "@/lib/lesson-translations";
+import { staticTranslationForPhrase } from "@/lib/conversation-scripts";
 
 
 function clampTwoLines(text: string, perLine = 42): string {
@@ -512,7 +514,7 @@ function RecordContent() {
           // Persist what was actually spoken / which language the recorder
           // reads natively so /practice picks the right translation pair.
           phraseLang: effectiveSpoken,
-          glossLang: partner?.speaks ?? hintLanguage,
+          glossLang: "en",
           cueSuggestion: phraseQueue[0]?.cue,
           scenarioId,
           scenarioLabel,
@@ -600,6 +602,10 @@ function RecordContent() {
         : cueSource === "topic"
           ? topicHint
           : "";
+  const englishDefinition =
+    (isLikelyEnglishGloss(displayHint) ? displayHint.trim() : null) ||
+    staticTranslationForPhrase(rawDisplayCue, hintLanguage) ||
+    null;
   const cueLoading = cuesLoading || queueLoading;
   const showChineseRuby =
     isChineseLang(effectiveSpoken) ||
@@ -778,6 +784,9 @@ function RecordContent() {
                   </div>
                   <div className="cam-cue-main-row">
                     <div className="cam-cue-bare-main">
+                      {englishDefinition ? (
+                        <div className="cam-cue-english-def">{englishDefinition}</div>
+                      ) : null}
                       <ChineseText
                         text={rawDisplayCue}
                         isChinese={showChineseRuby}
@@ -800,9 +809,6 @@ function RecordContent() {
                       </button>
                     )}
                   </div>
-                  {displayHint && displayHint !== rawDisplayCue && (
-                    <div className="cam-cue-bare-hint">{displayHint}</div>
-                  )}
                 </div>
               ) : null}
               {cuesError && <div className="cam-cue-error">{cuesError}</div>}

@@ -153,10 +153,21 @@ export function breakdownTooGranular(
   return singleCharCount >= charCount * 0.6 || words.length >= charCount;
 }
 
+/** True when text includes script that learners need a pronunciation cue for. */
+function needsPronunciationCue(text: string): boolean {
+  // Cyrillic is phonetic enough — glosses alone are usable without romanization.
+  return /[\u3040-\u30ff\u4e00-\u9fff\u3400-\u4dbf\uac00-\ud7af\u0600-\u06ff\u0900-\u097f\u0e00-\u0e7f\u0590-\u05ff]/u.test(
+    text,
+  );
+}
+
 /** True when every word has a real gloss and pronunciation hint. */
-export function breakdownIsUsable(words?: WordBreakdown[]): boolean {
+export function breakdownIsUsable(
+  words?: WordBreakdown[],
+  phrase?: string,
+): boolean {
   if (!words?.length) return false;
-  return words.every((w) => {
+  const allOk = words.every((w) => {
     const hanzi = w.hanzi.trim();
     if (!hanzi) return false;
     if (isPlaceholderGloss(w.gloss) || !w.gloss.trim()) return false;
@@ -168,6 +179,19 @@ export function breakdownIsUsable(words?: WordBreakdown[]): boolean {
     if (cjkCharCount(hanzi) >= 2 && !w.pinyin.trim() && !isPunctuationOnly(hanzi)) {
       return false;
     }
+    // Japanese / Korean / Arabic / etc. need romaji / phonetics on every chunk.
+    if (needsPronunciationCue(hanzi) && !w.pinyin.trim() && !isPunctuationOnly(hanzi)) {
+      return false;
+    }
     return true;
   });
+  if (!allOk) return false;
+
+  // Reject static "whole phrase as one token" fallbacks — they render as the
+  // phrase shown twice with no definitions.
+  if (phrase && words.length === 1) {
+    const only = words[0]!.hanzi.trim();
+    if (only === phrase.trim()) return false;
+  }
+  return true;
 }

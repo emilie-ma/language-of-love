@@ -15,8 +15,6 @@ struct AccuracyGaugeView: View {
 
                 GaugeArc(progress: clamped, lineWidth: 10)
                     .stroke(accent, style: StrokeStyle(lineWidth: 10, lineCap: .round))
-
-                tickLabels
             }
             .frame(width: 200, height: 110)
 
@@ -26,20 +24,6 @@ struct AccuracyGaugeView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Accuracy score \(score) out of 100")
-    }
-
-    private var tickLabels: some View {
-        ZStack {
-            ForEach([0, 20, 40, 60, 80, 100], id: \.self) { mark in
-                let angle = Angle.degrees(180.0 - (Double(mark) / 100.0) * 180.0)
-                Text("\(mark)")
-                    .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
-                    .offset(y: -38)
-                    .rotationEffect(angle)
-                    .rotationEffect(-angle)
-            }
-        }
     }
 }
 

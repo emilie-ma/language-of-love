@@ -10,6 +10,8 @@ struct SpeechButton: View {
     let langCode: String
     var size: CGFloat = 36
     var colorScheme: ButtonColorScheme = .onLight
+    /// Called when the user taps to hear pronunciation (before TTS starts).
+    var onWillSpeak: (() -> Void)? = nil
 
     enum ButtonColorScheme {
         case onLight    // dark icon on light background
@@ -24,6 +26,7 @@ struct SpeechButton: View {
             if player.isSpeaking {
                 player.stop()
             } else {
+                onWillSpeak?()
                 player.speak(phrase, langCode: langCode)
             }
         } label: {

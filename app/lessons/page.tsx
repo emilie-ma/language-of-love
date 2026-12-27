@@ -8,6 +8,7 @@ import CoupleGuard from "../components/CoupleGuard";
 import { AppIcon, Trash2 } from "../components/AppIcons";
 import { JournalCard, JournalRow } from "../components/JournalCard";
 import {
+  getCachedLessons,
   getDefaultSpokenLang,
   getMember,
   getPartner,
@@ -98,7 +99,7 @@ function LessonsContent() {
         );
       }
     } catch (e) {
-      const cached = mergeLessons(state.session.coupleId, []);
+      const cached = getCachedLessons(state.session.coupleId);
       const inbox = inboxLessons(cached, state);
       if (inbox.length) setLessons(inbox);
       setErrorMessage(

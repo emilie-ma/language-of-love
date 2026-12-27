@@ -46,10 +46,14 @@ RULES:
    - NEVER copy the ${langName(spokenLang)} text itself as the gloss.
    - NEVER use "…", "—", or empty string.
    - Prefer a gloss that makes the sentence obvious: e.g. for "у вас есть" write "do you have", not "at / by".
-3. "pronunciation": stressed Latin phonetics (e.g. "syeh-VOD-nya", "or-ga-NEE-ches-kee-ye").
+3. "pronunciation": stressed Latin phonetics learners can read aloud.
+   - Japanese: Hepburn romaji with spaces between words (e.g. "watashi mo genki", "ima nani shiteru").
+   - Korean: Revised Romanization. Arabic / Hindi / Thai / etc.: clear Latin phonetics.
+   - Never leave pronunciation empty for non-Latin script.
 4. Use 3–7 chunks. Merge grammatical constructions that act as one unit in ${langName(learnerNative)}.
+   - Japanese: split into natural bunsetsu / words (particles can attach: 私も, 元気, 今, 何してる) — NEVER return the whole sentence as one chunk.
 5. Every word in the phrase must appear in exactly one chunk.
-6. SELF-CHECK before responding: read your glosses left-to-right — do they clearly convey the sentence meaning? If not, revise.`;
+6. SELF-CHECK before responding: every chunk has gloss + pronunciation; glosses left-to-right convey the sentence. If not, revise.`;
 }
 
 function tokenizeFallback(phrase: string, spokenLang: string): string[] {

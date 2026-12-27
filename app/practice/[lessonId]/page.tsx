@@ -43,6 +43,7 @@ import {
 } from "@/lib/lesson-practice";
 import {
   glossLangForPractice,
+  lessonGlossesAreEnglish,
   storedPhraseTranslations,
 } from "@/lib/lesson-translations";
 import { useCouple } from "@/lib/hooks";
@@ -178,23 +179,24 @@ function PracticeContent() {
     const builtDrills = buildPracticeDrills(lesson, segments);
     const hasUsableBreakdown =
       entries.every(
-        (e) => breakdownIsUsable(e.breakdown) && Boolean(e.breakdown?.length),
+        (e) =>
+          breakdownIsUsable(e.breakdown, e.text) && Boolean(e.breakdown?.length),
       ) &&
       !entries.some((e) => breakdownTooGranular(e.text, e.breakdown));
 
     let cancelled = false;
 
     const loadPartnerBreakdowns = async () => {
-      if (hasUsableBreakdown) {
-        const stored = storedPhraseTranslations(lesson);
-        if (stored) setTranslations(stored);
-        else if (lesson.translations?.length) setTranslations(lesson.translations);
-        else if (lesson.phraseEntries?.some((e) => e.translation)) {
-          setTranslations(
-            lesson.phraseEntries!.map((e) => e.translation ?? ""),
-          );
-        }
+      const storedEnglish = storedPhraseTranslations(lesson);
+      // Usable word breakdowns can still sit next to Russian cue hints —
+      // only skip the English re-fetch when shared glosses are already English.
+      if (hasUsableBreakdown && storedEnglish) {
+        setTranslations(storedEnglish);
         return;
+      }
+      // Word cards ok but whole-phrase meaning missing/wrong language → still fetch.
+      if (hasUsableBreakdown && !storedEnglish) {
+        // keep going to refresh English overall translations
       }
 
       setBreakdownLoading(true);
@@ -207,7 +209,7 @@ function PracticeContent() {
           body: JSON.stringify({
             phrases,
             spokenLang: lesson.phraseLang ?? "en",
-            learnerNative: lesson.glossLang ?? me?.speaks ?? "en",
+            learnerNative: "en",
             chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
           }),
         });
@@ -233,7 +235,10 @@ function PracticeContent() {
             chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
             translation: phraseTranslations[i] ?? e.translation,
           }));
-          const patch: Record<string, unknown> = { phraseEntries };
+          const patch: Record<string, unknown> = {
+            phraseEntries,
+            glossLang: "en",
+          };
           const validTranslations = phraseTranslations
             .filter((t): t is string => Boolean(t?.trim()))
             .map((t) => t!.trim());
@@ -259,7 +264,9 @@ function PracticeContent() {
 
       const responseCacheStale =
         responseBreakdowns.length === 0 ||
-        responseBreakdowns.some((b) => !breakdownIsUsable(b));
+        responseBreakdowns.some(
+          (b, i) => !breakdownIsUsable(b, responsePhrases[i]),
+        );
       if (!responseCacheStale && responseTranslations.length) return;
 
       try {
@@ -270,7 +277,7 @@ function PracticeContent() {
           body: JSON.stringify({
             phrases: responsePhrases,
             spokenLang: lesson.phraseLang ?? "en",
-            learnerNative: lesson.glossLang ?? me?.speaks ?? "en",
+            learnerNative: "en",
             chineseVariant: lesson.chineseVariant ?? getChineseVariant(),
           }),
         });
@@ -287,7 +294,7 @@ function PracticeContent() {
         if (breakdowns.length) setResponseBreakdowns(breakdowns);
         if (phraseTranslations.length) {
           setResponseTranslations(phraseTranslations);
-        } else {
+        } else if (lessonGlossesAreEnglish(lesson)) {
           setResponseTranslations(
             builtDrills.map(
               (d) =>

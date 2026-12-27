@@ -25,6 +25,13 @@ final class PlayerCoordinator {
             view.pauseForCoordinator()
         }
     }
+
+    /// Pause all clip playback (e.g. before TTS so learners hear pronunciation clearly).
+    func pauseAll() {
+        for view in players.allObjects {
+            view.pauseForCoordinator()
+        }
+    }
 }
 
 // MARK: – Views

@@ -651,7 +651,7 @@ export function buildConversationBatchPrompt(opts: {
 
   const avoidBlock =
     usedPhraseKeys && usedPhraseKeys.length > 0
-      ? `\nAVOID — these phrase openings were already used in previous lessons (do NOT repeat them or anything with the same meaning):\n${usedPhraseKeys.map((k) => `  • "${k}"`).join("\n")}\n`
+      ? `\nPRIOR LESSON OPENINGS (do not copy these openings verbatim — reuse individual words freely to scaffold upward):\n${usedPhraseKeys.map((k) => `  • "${k}"`).join("\n")}\n`
       : "";
 
   return `Generate exactly ${count} SENDER prompts for a progressive partner conversation script.
@@ -660,7 +660,7 @@ Scenario: ${scenarioLabel} — ${scenarioHint}
 ${entryModifier ? `\n${entryModifier}\n` : ""}${avoidBlock}
 The person RECORDING teaches their partner by saying 4 lines in ${cueLang}. Their partner will practice responding separately — the recorder does NOT say the partner's lines.
 
-Script shape (example):
+Script shape (example — later cues build on earlier words):
 1. cue: "Hi, how are you?" → partnerLine: "I'm good, how are you?"
 2. cue: "I'm good too. What are you doing?" → partnerLine: "Just relaxing at home."
 3. cue: "That sounds nice." → partnerLine: "What about you?"
@@ -672,6 +672,7 @@ Constraints:
 - "cue" MUST be in ${cueLang} — natural spoken language, 2–14 words for basics / 6–18 for situational.
 - "partnerLine" MUST be in ${cueLang} — a natural reply the partner would say to that cue.
 ${sameLang ? "" : `- "partnerLineHint" MUST be in ${hintLang} — brief meaning of partnerLine (3-8 words).\n`}${hintInstruction.replace(/each item/g, "each cue")}
+- Progressive scaffolding: short common phrases first, then phrases that reuse those words and add scene-specific vocabulary.
 - Progressive, logical small talk — not four unrelated greetings.
 - NO romantic mush. Practical everyday partner chat.
 - Do NOT alternate roles in separate array items — each object has BOTH cue and partnerLine.

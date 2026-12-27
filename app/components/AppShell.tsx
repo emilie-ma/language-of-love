@@ -19,6 +19,9 @@ function profileFabVisible(pathname: string): boolean {
   if (pathname === "/record" || pathname.startsWith("/record/")) {
     return false;
   }
+  if (pathname.startsWith("/practice/")) {
+    return false;
+  }
   return true;
 }
 
@@ -33,9 +36,17 @@ export default function AppShell({
   const { state, refresh } = useCouple(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const showProfileFab = Boolean(state) && profileFabVisible(pathname);
+  const practiceImmersive = pathname.startsWith("/practice/");
+  const recordImmersive =
+    pathname === "/record" || pathname.startsWith("/record/");
+  const immersiveClass = practiceImmersive
+    ? " app-practice-immersive"
+    : recordImmersive
+      ? " app-record-immersive"
+      : "";
 
   return (
-    <div className="app">
+    <div className={`app${immersiveClass}`}>
       {showProfileFab && (
         <button
           type="button"

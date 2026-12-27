@@ -44,15 +44,23 @@ struct PhraseBreakdownListView: View {
             .padding(.bottom, 8)
 
             // ── Word-by-word rows ─────────────────────────────────────────────
-            if segments.isEmpty {
-                Text("—")
-                    .font(.caption)
-                    .foregroundStyle(pronunciationColor)
-                    .padding(.top, 8)
+            // Skip rows that just repeat the full phrase with no gloss/reading —
+            // that looks like the phrase shown twice with no learning value.
+            let usefulSegments = segments.filter { word in
+                let gloss = filteredGloss(word)
+                let reading = word.pinyin.trimmingCharacters(in: .whitespaces)
+                if !gloss.isEmpty || !reading.isEmpty { return true }
+                let normalizedWord = word.hanzi.trimmingCharacters(in: .whitespacesAndNewlines)
+                let normalizedPhrase = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+                return normalizedWord != normalizedPhrase
+            }
+
+            if usefulSegments.isEmpty {
+                EmptyView()
             } else {
-                ForEach(Array(segments.enumerated()), id: \.offset) { idx, word in
+                ForEach(Array(usefulSegments.enumerated()), id: \.offset) { idx, word in
                     wordRow(word)
-                    if idx < segments.count - 1 {
+                    if idx < usefulSegments.count - 1 {
                         Divider()
                             .opacity(colorScheme == .onDark ? 0.15 : 0.10)
                     }

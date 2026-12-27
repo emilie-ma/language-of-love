@@ -44,6 +44,34 @@ export const SCENARIOS: readonly Scenario[] = [
       "water, food, sleep, today — one simple idea per line, 3–8 words, no long food lists",
   },
   {
+    id: "basics-conversation",
+    label: "Everyday conversation",
+    chip: "Conversation",
+    promptHint:
+      "lesson 2 — short, natural conversation starters only: what someone is doing, what they ate, one simple question, or one compliment; one idea per line",
+  },
+  {
+    id: "basics-clothes",
+    label: "Clothes & colors",
+    chip: "Clothes",
+    promptHint:
+      "lesson 3 — simple clothing items and colors: shirt, pants, shoes, red, blue; basic 'I like...' or 'Do you have...' questions, 3–7 words per line",
+  },
+  {
+    id: "basics-weather",
+    label: "Weather & outside",
+    chip: "Weather",
+    promptHint:
+      "lesson 4 — weather basics: hot, cold, sunny, rainy; simple 'it's...' statements and 'do you want to...' questions, 3–7 words per line",
+  },
+  {
+    id: "basics-family",
+    label: "Family & friends",
+    chip: "Family",
+    promptHint:
+      "lesson 5 — family members: mom, dad, brother, sister, friend; 'this is my...' introductions and simple questions, 3–7 words per line",
+  },
+  {
     id: "vacation",
     label: "Vacation & travel",
     chip: "Vacation",

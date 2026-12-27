@@ -6,7 +6,10 @@ import {
 } from "./breakdown-align";
 import { convertHanzi } from "./chinese";
 import { staticPhraseBreakdown } from "./chinese-breakdown";
-import { pickStaticConversationForScenario } from "./conversation-scripts";
+import {
+  pickStaticConversationForScenario,
+  staticTranslationForPhrase,
+} from "./conversation-scripts";
 import type { ChineseVariant } from "./types";
 
 const SCENARIO_IDS = [
@@ -94,6 +97,36 @@ describe("staticPhraseBreakdown", () => {
       }
     }
   });
+
+  it("gives every CJK chunk pinyin plus a whole-phrase English translation", () => {
+    for (const variant of ["simplified", "traditional"] as ChineseVariant[]) {
+      for (const phrase of allScriptedZhLines(variant)) {
+        const words = prepareBreakdownForPhrase(
+          phrase,
+          staticPhraseBreakdown(phrase, variant),
+        );
+        for (const w of words) {
+          if (!CJK_RE.test(w.hanzi)) continue;
+          expect(
+            w.pinyin.trim().length,
+            `missing pinyin for "${w.hanzi}" in "${phrase}" (${variant})`,
+          ).toBeGreaterThan(0);
+          expect(
+            w.gloss.trim().length,
+            `missing gloss for "${w.hanzi}" in "${phrase}" (${variant})`,
+          ).toBeGreaterThan(0);
+        }
+        const overall = staticTranslationForPhrase(phrase, "en");
+        expect(
+          overall?.trim().length,
+          `missing whole-phrase translation for "${phrase}" (${variant})`,
+        ).toBeGreaterThan(0);
+        expect(CJK_RE.test(overall!), `translation still Chinese for "${phrase}"`).toBe(
+          false,
+        );
+      }
+    }
+  });
 });
 
 describe("breakdownIsUsable", () => {
@@ -121,5 +154,33 @@ describe("breakdownIsUsable", () => {
         { gloss: "get in (the car)", hanzi: "上车", pinyin: "shàng chē" },
       ]),
     ).toBe(true);
+  });
+
+  it("accepts Russian breakdowns without romanization when glosses exist", () => {
+    expect(
+      breakdownIsUsable([
+        { gloss: "how", hanzi: "Как", pinyin: "" },
+        { gloss: "you", hanzi: "дела", pinyin: "" },
+      ]),
+    ).toBe(true);
+  });
+
+  it("rejects a whole Japanese phrase dumped as one token with no reading", () => {
+    const phrase = "私も元気。今何してる？";
+    expect(
+      breakdownIsUsable(
+        [{ gloss: "I'm fine too. What are you doing?", hanzi: phrase, pinyin: "" }],
+        phrase,
+      ),
+    ).toBe(false);
+  });
+
+  it("rejects Japanese chunks missing romaji even when gloss exists", () => {
+    expect(
+      breakdownIsUsable([
+        { gloss: "I also", hanzi: "私も", pinyin: "" },
+        { gloss: "fine", hanzi: "元気", pinyin: "genki" },
+      ]),
+    ).toBe(false);
   });
 });

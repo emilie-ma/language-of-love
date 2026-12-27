@@ -114,7 +114,9 @@ final class RecordViewModel: ObservableObject {
         store.syncChineseVariant(forLanguageCode: appModel.spokenLanguageCode())
         let nextLesson = appModel.sentLessonCount + 1
         lessonNumber = nextLesson
-        await recorder.configureIfNeeded()
+        if !appModel.openingAnimationActive {
+            await recorder.configureIfNeeded()
+        }
         // Reload cues when: no cues yet, OR the lesson number has advanced since
         // the last fetch (i.e. user just sent a lesson and came back to record).
         if cues.isEmpty || cueLessonNumber != nextLesson {
@@ -380,7 +382,7 @@ final class RecordViewModel: ObservableObject {
                 segmentCount: payloadSegments.count,
                 averageRawBytes: avgRaw
             )
-            if estimatedBytes > 3_900_000 {
+            if estimatedBytes > 4_200_000 {
                 error = "Recording too large — try shorter clips or re-record at least one phrase."
                 return false
             }
@@ -412,7 +414,7 @@ final class RecordViewModel: ObservableObject {
                 "segments": payloadSegments,
                 "durationMs": totalMs,
                 "phraseLang": spoken,
-                "glossLang": partner?.speaks ?? member.speaks,
+                "glossLang": "en",
                 "createdBy": member.name,
                 "authorMemberId": member.id,
                 "createdByRole": member.role.rawValue,
@@ -494,6 +496,12 @@ struct RecordView: View {
         cue.ruby?.map { ($0.char, $0.py) }
     }
 
+    private func recorderEnglishHint(for cue: CueSuggestion) -> String? {
+        let hint = cue.hint.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard SharedGloss.isLikelyEnglish(hint) else { return nil }
+        return hint
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -573,6 +581,10 @@ struct RecordView: View {
             } else {
                 model.deactivate()
             }
+        }
+        .onChange(of: appModel.openingAnimationActive) { _, animating in
+            guard !animating, isActive else { return }
+            Task { await model.recorder.configureIfNeeded() }
         }
         .onChange(of: model.recorder.isReady) { _, ready in
             if ready && isActive {
@@ -755,30 +767,43 @@ struct RecordView: View {
                             .foregroundStyle(.white.opacity(0.7))
                     }
 
-                    // Dice button floats as a top-trailing overlay so the cue text
-                    // always has the full available width — critical for CJK languages.
+                    // English meaning on top; foreign phrase with ruby below (no duplicate hint).
                     ZStack(alignment: .topTrailing) {
-                        Group {
-                            if shouldShowRuby(for: cue.cue) {
-                                RubyHanziView(
-                                    text: cue.cue,
-                                    variant: chineseVariant,
-                                    onDark: true,
-                                    font: usesLargeCueText ? .system(size: 26, weight: .regular) : .body,
-                                    apiPairs: rubyPairs(from: cue)
-                                )
-                            } else {
-                                Text(hanziForDisplay(cue.cue))
-                                    .font(usesLargeCueText ? .system(size: 26, weight: .regular) : .body)
-                                    .foregroundStyle(.white)
+                        VStack(alignment: .leading, spacing: 10) {
+                            if let english = recorderEnglishHint(for: cue) {
+                                Text(english)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.white.opacity(0.92))
                                     .multilineTextAlignment(.leading)
-                                    .lineSpacing(usesLargeCueText ? 6 : 2)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                             }
+
+                            Group {
+                                if shouldShowRuby(for: cue.cue) {
+                                    RubyHanziView(
+                                        text: cue.cue,
+                                        variant: chineseVariant,
+                                        onDark: true,
+                                        font: usesLargeCueText ? .system(size: 26, weight: .regular) : .body,
+                                        apiPairs: rubyPairs(from: cue)
+                                    )
+                                } else {
+                                    Text(hanziForDisplay(cue.cue))
+                                        .font(usesLargeCueText ? .system(size: 26, weight: .regular) : .body)
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.leading)
+                                        .lineSpacing(usesLargeCueText ? 6 : 2)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                         // Reserve space on the trailing edge for the dice button when visible
                         .padding(.trailing, model.segments.isEmpty ? 48 : 0)
-                        .frame(maxWidth: .infinity, alignment: .leading)
 
                         if model.segments.isEmpty {
                             Button {
@@ -791,14 +816,6 @@ struct RecordView: View {
                             .buttonStyle(.plain)
                             .accessibilityLabel("New situation")
                         }
-                    }
-
-                    if !cue.hint.isEmpty {
-                        Text(hanziForDisplay(cue.hint))
-                            .font(usesLargeCueText ? .system(size: 17, weight: .regular) : .subheadline)
-                            .foregroundStyle(.white.opacity(0.65))
-                            .multilineTextAlignment(.leading)
-                            .lineSpacing(3)
                     }
                 }
             } else if model.cues.isEmpty {

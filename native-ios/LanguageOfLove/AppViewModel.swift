@@ -6,6 +6,8 @@ final class AppViewModel: ObservableObject {
     @Published var lessons: [Lesson] = []
     @Published var isLoadingLessons = false
     @Published var errorMessage: String?
+    /// While true, Record tab defers its camera so the launch overlay can use it.
+    @Published var openingAnimationActive = true
 
     private let api = APIClient()
     private let store = SessionStore.shared

@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { AppIcon, LanguageBadge, LogOut, X } from "./AppIcons";
+import { AppIcon, Heart, LanguageBadge, Lock, LogOut, X } from "./AppIcons";
 import {
   getMember,
   getPartner,
@@ -56,6 +56,7 @@ export default function ProfileSheet({
     normalizeLangCode(member?.speaks),
   );
   const [pendingTeaching, setPendingTeaching] = useState<string | null>(null);
+  const [showTeachingPicker, setShowTeachingPicker] = useState(false);
   const [savingLang, setSavingLang] = useState(false);
   const [langError, setLangError] = useState<string | null>(null);
   const learning = normalizeLangCode(member?.learning);
@@ -183,35 +184,87 @@ export default function ProfileSheet({
               {initials(member.name)}
             </div>
             <div className="profile-sheet-user-meta">
-              <div className="profile-sheet-name">{member.name}</div>
-              <div className="profile-sheet-role">
-                {member.role === "starter" ? "Starter" : "Partner"}
-                {linked && partner ? ` · with ${partner.name}` : ""}
-              </div>
-              <div className="profile-sheet-code-hero" aria-label="Couple code">
-                {codeLoading && !inviteCode ? "······" : inviteCode || "······"}
-              </div>
-              <button
-                type="button"
-                className="profile-sheet-copy-inline"
-                onClick={() => void handleCopyCode()}
-                disabled={!inviteCode}
-              >
-                {copied ? "Copied" : "Copy couple code"}
-              </button>
+              {linked && partner ? (
+                <div className="profile-sheet-names-row">
+                  <span className="profile-sheet-name">{member.name}</span>
+                  <AppIcon icon={Heart} size={14} className="profile-sheet-heart" />
+                  <span className="profile-sheet-name">{partner.name}</span>
+                </div>
+              ) : (
+                <div className="profile-sheet-name">{member.name}</div>
+              )}
             </div>
           </div>
         )}
 
-        <p className="profile-sheet-code-hint profile-sheet-code-hint-block">
-            {linked
-              ? "This code stays linked to your couple. Log out, then sign in with your name and couple code to switch sides."
-              : "Share this code with your partner so they can join your couple."}
-        </p>
+        <div className="profile-sheet-code-block">
+          <div className="profile-sheet-code-label">Couple code</div>
+          <div className="profile-sheet-code-value" aria-label="Couple code">
+            {codeLoading && !inviteCode ? "······" : inviteCode || "······"}
+          </div>
+          <button
+            type="button"
+            className="profile-sheet-copy-inline profile-sheet-copy-block"
+            onClick={() => void handleCopyCode()}
+            disabled={!inviteCode}
+          >
+            {copied ? "Copied" : "Copy couple code"}
+          </button>
+          <p className="profile-sheet-code-hint">
+            Copy this code to sign in and out.
+          </p>
+        </div>
 
         {member && (
           <div className="profile-sheet-langs">
             <div className="profile-sheet-lang-label">I&apos;m teaching</div>
+            <button
+              type="button"
+              className="profile-lang-row"
+              onClick={() => setShowTeachingPicker(true)}
+              disabled={savingLang}
+            >
+              <LanguageBadge code={teaching} />
+              <span className="profile-lang-row-name">{langName(teaching)}</span>
+              <span className="profile-lang-row-change">Change</span>
+              <span className="profile-lang-row-chevron" aria-hidden>
+                ›
+              </span>
+            </button>
+            {langError && (
+              <p className="profile-sheet-lang-error">{langError}</p>
+            )}
+
+            <div className="profile-sheet-lang-label">I&apos;m learning</div>
+            <div className="profile-lang-row profile-lang-row-locked">
+              <LanguageBadge code={learning} />
+              <span className="profile-lang-row-name">{langName(learning)}</span>
+              <AppIcon icon={Lock} size={14} className="profile-lang-lock" />
+            </div>
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="profile-logout-btn"
+          onClick={handleLogout}
+        >
+          <AppIcon icon={LogOut} size={18} className="app-icon-muted" />
+          Log out
+        </button>
+      </div>
+
+      {showTeachingPicker && (
+        <div
+          className="profile-confirm-overlay"
+          role="dialog"
+          aria-label="Choose teaching language"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowTeachingPicker(false);
+          }}
+        >
+          <div className="profile-lang-picker-card">
+            <div className="profile-confirm-title">I&apos;m teaching</div>
             <div className="profile-lang-grid" role="radiogroup" aria-label="Language I'm teaching">
               {SUPPORTED_LANGUAGES.filter((l) => l.code !== learning).map(
                 (l) => (
@@ -224,6 +277,7 @@ export default function ProfileSheet({
                     disabled={savingLang}
                     onClick={() => {
                       setLangError(null);
+                      setShowTeachingPicker(false);
                       if (l.code !== teaching) setPendingTeaching(l.code);
                     }}
                   >
@@ -233,40 +287,16 @@ export default function ProfileSheet({
                 ),
               )}
             </div>
-            <p className="profile-sheet-lang-hint">
-              New phrases you record will be in this language. Changing it
-              restarts your lessons from lesson 1.
-            </p>
-            {langError && (
-              <p className="profile-sheet-lang-error">{langError}</p>
-            )}
-
-            <div className="profile-sheet-lang-label">I&apos;m learning</div>
-            <div className="profile-lang-readonly">
-              <LanguageBadge code={learning} />
-              {langName(learning)}
-            </div>
-            <p className="profile-sheet-lang-hint">
-              {partner
-                ? `${partner.name} decides this — it's whatever they're teaching you.`
-                : "Your partner decides this — it's whatever they teach you."}
-            </p>
+            <button
+              type="button"
+              className="profile-confirm-cancel profile-lang-picker-close"
+              onClick={() => setShowTeachingPicker(false)}
+            >
+              Cancel
+            </button>
           </div>
-        )}
-
-        <p className="profile-sheet-hint">
-          Log out to go through onboarding again or switch accounts.
-        </p>
-
-        <button
-          type="button"
-          className="profile-logout-btn"
-          onClick={handleLogout}
-        >
-          <AppIcon icon={LogOut} size={18} className="app-icon-muted" />
-          Log out
-        </button>
-      </div>
+        </div>
+      )}
 
       {pendingTeaching && (
         <div

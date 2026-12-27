@@ -18,7 +18,7 @@ describe("profile couple code visibility", () => {
     expect(source).toContain("displayInviteCode");
     expect(source).toContain("refreshInviteCode");
     expect(source).toContain("UIPasteboard.general.string");
-    expect(source).toContain("Both of you use this code");
+    expect(source).toContain("Copy this code to sign in and out.");
     expect(source).not.toContain("coupleCodeSection");
   });
 
@@ -51,16 +51,20 @@ describe("profile couple code visibility", () => {
     expect(record).not.toContain("CoupleCodeBanner");
   });
 
-  it("web ProfileSheet shows big code under name and role", () => {
+  it("web ProfileSheet shows couple code section with heart names and locked learning", () => {
     const source = readFileSync(
       join(root, "app/components/ProfileSheet.tsx"),
       "utf8",
     );
 
-    expect(source).toContain("profile-sheet-code-hero");
+    expect(source).toContain("profile-sheet-code-block");
     expect(source).toContain('aria-label="Couple code"');
     expect(source).toContain("/api/couple?coupleId=");
-    expect(source).not.toContain("profile-sheet-code-block");
+    expect(source).toContain("profile-sheet-names-row");
+    expect(source).toContain("profile-lang-row-locked");
+    expect(source).not.toContain('"Starter"');
+    expect(source).not.toContain("Update your languages");
+    expect(source).not.toContain("profile-sheet-hint");
   });
 
   it("web Record page only shows invite chip before partner joins", () => {

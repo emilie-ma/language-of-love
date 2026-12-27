@@ -7,6 +7,7 @@ import {
 } from "./languages";
 import { setChineseVariant } from "./chinese";
 import { phraseKey as phraseKeyFromPrompts } from "./prompts";
+import { stripLessonForCache } from "./lesson-utils";
 import type { CoupleSession, Lesson, UserCoupleState } from "./types";
 
 const SESSION_KEY = "lol_couple_session";
@@ -127,7 +128,19 @@ export function getRecordSpokenLang(state: UserCoupleState): string {
 }
 
 export function cacheLessons(coupleId: string, lessons: Lesson[]): void {
-  localStorage.setItem(`${LESSONS_PREFIX}${coupleId}`, JSON.stringify(lessons));
+  if (typeof window === "undefined") return;
+  const slim = lessons.map(stripLessonForCache);
+  const key = `${LESSONS_PREFIX}${coupleId}`;
+  try {
+    localStorage.setItem(key, JSON.stringify(slim));
+  } catch {
+    try {
+      localStorage.removeItem(key);
+      localStorage.setItem(key, JSON.stringify(slim));
+    } catch {
+      // Quota still exceeded — skip cache; inbox loads from API.
+    }
+  }
 }
 
 export function getCachedLessons(coupleId: string): Lesson[] {

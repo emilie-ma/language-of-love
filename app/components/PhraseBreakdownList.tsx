@@ -44,12 +44,19 @@ export default function PhraseBreakdownList({
         ) : null}
       </div>
 
-      {segments.length === 0 ? (
-        <p className="phrase-breakdown-list-empty">—</p>
-      ) : (
+      {segments.length === 0 ? null : (
         <div className="phrase-breakdown-list-rows">
           {segments.map((word, idx) => {
             const gloss = filteredGloss(word);
+            const reading = word.pinyin.trim();
+            // Skip bare whole-phrase duplicates with no learning value.
+            if (
+              !gloss &&
+              !reading &&
+              word.hanzi.trim() === phrase.trim()
+            ) {
+              return null;
+            }
             return (
               <div key={idx}>
                 {idx > 0 ? <hr className="phrase-breakdown-list-divider" /> : null}
@@ -75,9 +82,9 @@ export default function PhraseBreakdownList({
                         <span className="phrase-breakdown-list-hanzi">
                           {word.hanzi}
                         </span>
-                        {word.pinyin.trim() ? (
+                        {reading ? (
                           <span className="phrase-breakdown-list-pinyin">
-                            {word.pinyin}
+                            {reading}
                           </span>
                         ) : null}
                       </>

@@ -116,6 +116,70 @@
   cursor: not-allowed;
 }
 
+.profile-sheet-copy-block {
+  margin-top: 12px;
+}
+
+.profile-lang-row {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--border, #e5dfd4);
+  background: #fff;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profile-lang-row-locked {
+  cursor: default;
+  background: var(--surface-muted, #f5f5f7);
+}
+
+.profile-lang-row-name {
+  flex: 1;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary, #1c1c1e);
+}
+
+.profile-lang-row-change {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent, #e07a5f);
+}
+
+.profile-lang-row-chevron {
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-muted, #6e6e73);
+}
+
+.profile-lang-lock {
+  color: var(--text-muted, #6e6e73);
+  flex-shrink: 0;
+}
+
+.profile-lang-picker-card {
+  background: #fff;
+  color: var(--text-primary, #1c1c1e);
+  width: 100%;
+  max-width: 360px;
+  border-radius: 18px;
+  padding: 20px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  animation: profile-sheet-up 0.2s ease both;
+}
+
+.profile-lang-picker-close {
+  width: 100%;
+  margin-top: 14px;
+}
+
 .profile-sheet-code-hint-block {
   margin-bottom: 16px;
 }
@@ -138,6 +202,18 @@
   font-weight: 600;
   font-size: 17px;
   color: var(--text-primary, #1c1c1e);
+}
+
+.profile-sheet-names-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.profile-sheet-heart {
+  color: var(--accent, #e07a5f);
+  flex-shrink: 0;
 }
 
 .profile-sheet-role {

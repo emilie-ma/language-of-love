@@ -266,8 +266,10 @@ final class SessionStore: ObservableObject {
     }
 
     func cacheLessons(_ lessons: [Lesson], coupleId: String) {
-        if let data = try? JSONEncoder().encode(lessons) {
-            UserDefaults.standard.set(data, forKey: lessonsPrefix + coupleId)
+        let slim = lessons.map { $0.strippedForCache() }
+        let key = lessonsPrefix + coupleId
+        if let data = try? JSONEncoder().encode(slim) {
+            UserDefaults.standard.set(data, forKey: key)
         }
     }
 

@@ -25,7 +25,7 @@ describe("teaching language change", () => {
       "Are you sure? Your progress will be set back to 0.",
     );
     // Learning is display-only — no picker buttons bound to it.
-    expect(source).toContain("profile-lang-readonly");
+    expect(source).toContain("profile-lang-row-locked");
     expect(source).not.toMatch(/setLearning|pendingLearning/);
   });
 
@@ -63,11 +63,30 @@ describe("teaching language change", () => {
     expect(source).not.toContain("Email me a link");
   });
 
+  it("web practice has full-screen video and draggable lesson sheet", () => {
+    const drill = read("app/components/PartnerPracticeDrill.tsx");
+    const css = read("app/practice/[lessonId]/practice-mobile.css");
+    expect(drill).toContain("partner-practice-fullscreen");
+    expect(drill).toContain("partner-practice-sheet");
+    expect(drill).toContain("hidePhraseHeader");
+    expect(drill).toContain('colorScheme="onDark"');
+    expect(css).toContain("partner-practice-video-fill");
+    expect(css).toContain("object-fit: cover");
+  });
+
+  it("iOS PracticeView uses full-screen video and draggable sheet", () => {
+    const source = read("native-ios/LanguageOfLove/PracticeView.swift");
+    expect(source).toContain("practiceBottomSheet");
+    expect(source).toContain("practiceSheetDragGesture");
+    expect(source).toContain("hidePhraseHeader: true");
+    expect(source).toMatch(/ClipFillPlayerRepresentable[\s\S]*?\.ignoresSafeArea\(\)/);
+  });
+
   it("web practice has TTS and response breakdowns like iOS", () => {
     const drill = read("app/components/PartnerPracticeDrill.tsx");
     const practice = read("app/practice/[lessonId]/page.tsx");
     expect(drill).toContain("SpeechButton");
-    expect(drill).toContain("PhraseBreakdownList");
+    expect(drill).toContain("PhraseBreakdownInline");
     expect(practice).toContain("responseBreakdowns");
     expect(practice).toContain('data.source === "ai"');
   });

@@ -15,6 +15,31 @@ describe("pickStaticConversationBatch", () => {
     expect(batch.every((b) => b.partnerLine?.trim())).toBe(true);
     expect(batch[1]?.cue).not.toBe(batch[0]?.partnerLine);
   });
+
+  it("keeps lesson 2 Mandarin prompts short, natural, and distinct", () => {
+    const batch = pickStaticConversationBatch(
+      "basics-conversation",
+      "zh-TW",
+      "en",
+    );
+
+    // Should have 4 distinct cues
+    expect(new Set(batch.map((turn) => turn.cue)).size).toBe(4);
+    // All cues should be short (lesson 2 is simple conversation)
+    expect(batch.every((turn) => turn.cue.length <= 20)).toBe(true);
+    // All should have partner lines
+    expect(batch.every((turn) => turn.partnerLine?.trim())).toBe(true);
+    // Check that it's one of the 5 conversation starters
+    const validStarters = [
+      "What are you up to?",
+      "What did you eat today?",
+      "Excuse me.",
+      "I like your shirt.",
+      "The weather is nice today.",
+    ];
+    const firstHint = batch[0]?.hint;
+    expect(validStarters.some((starter) => firstHint?.includes(starter))).toBe(true);
+  });
 });
 
 describe("pickStaticBatch", () => {
@@ -73,7 +98,7 @@ describe("cross-lesson phrase deduplication", () => {
     }
   });
 
-  it("buildConversationBatchPrompt includes used phrase keys in the prompt", () => {
+  it("buildConversationBatchPrompt includes prior openings for scaffolding", () => {
     const usedPhraseKeys = ["go straight ahead", "turn left at", "excuse me where"];
     const prompt = buildConversationBatchPrompt({
       cueLang: "Russian",
@@ -84,13 +109,14 @@ describe("cross-lesson phrase deduplication", () => {
       scenarioLabel: "Vacation & travel",
       usedPhraseKeys,
     });
+    expect(prompt).toContain("PRIOR LESSON OPENINGS");
+    expect(prompt).toContain("Progressive scaffolding");
     for (const key of usedPhraseKeys) {
       expect(prompt).toContain(key);
     }
-    expect(prompt.toLowerCase()).toContain("avoid");
   });
 
-  it("buildConversationBatchPrompt omits avoid block when no used keys", () => {
+  it("buildConversationBatchPrompt omits prior block when no used keys", () => {
     const prompt = buildConversationBatchPrompt({
       cueLang: "Russian",
       hintLang: "English",
@@ -100,7 +126,7 @@ describe("cross-lesson phrase deduplication", () => {
       scenarioLabel: "Vacation & travel",
       usedPhraseKeys: [],
     });
-    expect(prompt).not.toContain("AVOID");
+    expect(prompt).not.toContain("PRIOR LESSON OPENINGS");
   });
 
   it("phraseKey deduplication: keys from two different lesson cues do not collide when phrases are distinct", () => {

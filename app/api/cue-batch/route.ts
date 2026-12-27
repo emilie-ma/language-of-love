@@ -9,6 +9,7 @@ import {
   pickStaticConversationBatch,
 } from "@/lib/prompts";
 import {
+  BEGINNER_SCENARIOS,
   entryPromptModifier,
   isBasicEntry,
   scenarioForEntry,
@@ -217,19 +218,29 @@ export async function POST(request: Request) {
 
   // Top up to exactly `count` turns without repeating used or already-selected keys.
   if (cues.length < count) {
-    const staticFill = pickStaticConversationBatch(
-      scenario.id,
-      partnerLearning,
-      speakerNative,
-      chineseVariant,
-    );
     const seen = new Set([...usedKeySet, ...cues.map((c) => phraseKey(c.cue))]);
-    for (const turn of staticFill) {
+    const fillScenarios = isBasicEntry(entryNumber)
+      ? [
+          scenario.id,
+          ...BEGINNER_SCENARIOS.filter((id) => id !== scenario.id),
+        ]
+      : [scenario.id];
+
+    for (const fillScenario of fillScenarios) {
+      const staticFill = pickStaticConversationBatch(
+        fillScenario,
+        partnerLearning,
+        speakerNative,
+        chineseVariant,
+      );
+      for (const turn of staticFill) {
+        if (cues.length >= count) break;
+        const key = phraseKey(turn.cue);
+        if (seen.has(key)) continue;
+        cues.push(turn);
+        seen.add(key);
+      }
       if (cues.length >= count) break;
-      const key = phraseKey(turn.cue);
-      if (seen.has(key)) continue;
-      cues.push(turn);
-      seen.add(key);
     }
   }
 

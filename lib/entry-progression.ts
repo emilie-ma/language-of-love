@@ -1,13 +1,17 @@
-/** Only the very first lesson uses static phrases; all subsequent ones are AI-generated. */
-export const BASIC_ENTRY_LIMIT = 1;
+/** Lessons 1–5 stay on short basics before situational themes kick in. */
+export const BASIC_ENTRY_LIMIT = 5;
 
-/** Beginner static/AI scenarios for lesson 1 — dice rotates through these. */
+/** Beginner static/AI scenarios for lessons 1-5 — dice rotates through these. */
 export const BEGINNER_SCENARIOS = [
   "basics-date",
   "basics-hello",
   "basics-polite",
   "basics-feelings",
   "basics-daily",
+  "basics-conversation",
+  "basics-clothes",
+  "basics-weather",
+  "basics-family",
 ] as const;
 
 export type EntryTier = "basics" | "everyday" | "situational";
@@ -42,27 +46,33 @@ const SITUATIONAL_POOL = [
 /** Scenario id for this entry — basics first, then practical situations.
  *
  *  Lesson 1  → static "basics-date" phrases (greetings scaffold).
- *  Lesson 2+ → one distinct situational theme per lesson, cycling through the
- *              9-scenario pool so each lesson always has a fresh context and the
- *              AI never defaults back to "thank you / please" polite basics.
- *  Dice      → always picks a DIFFERENT situational theme from the current one.
+ *  Lesson 2  → static "basics-conversation" (short, useful everyday questions).
+ *  Lesson 3  → static "basics-clothes" (clothing items & colors).
+ *  Lesson 4  → static "basics-weather" (weather & outside).
+ *  Lesson 5  → static "basics-family" (family & friends).
+ *  Lesson 6+ → situational themes, one per lesson.
+ *  Dice (basics entries) → another basics-* scenario; dice (later) → situational.
  */
 export function scenarioForEntry(
   entryNumber: number,
   shuffle?: boolean,
   excludeId?: string,
 ): string {
-  if (entryNumber === 1) {
+  if (entryNumber <= BASIC_ENTRY_LIMIT) {
     if (shuffle) return pickBasics([...BEGINNER_SCENARIOS], excludeId);
-    return "basics-date";
+    if (entryNumber === 1) return "basics-date";
+    if (entryNumber === 2) return "basics-conversation";
+    if (entryNumber === 3) return "basics-clothes";
+    if (entryNumber === 4) return "basics-weather";
+    return "basics-family";
   }
 
-  // Dice: pick any situational theme that isn't the one we just showed.
   if (shuffle) return pickBasics(SITUATIONAL_POOL, excludeId);
 
-  // Non-shuffle: cycle deterministically so each lesson gets a unique theme.
-  // Entry 2 → index 0 (vacation), entry 3 → index 1 (restaurant), …
-  return SITUATIONAL_POOL[(entryNumber - 2) % SITUATIONAL_POOL.length]!;
+  // Entry 6 → vacation, entry 7 → restaurant, …
+  return SITUATIONAL_POOL[
+    (entryNumber - BASIC_ENTRY_LIMIT - 1) % SITUATIONAL_POOL.length
+  ]!;
 }
 
 function pickBasics(ids: string[], excludeId?: string): string {
@@ -73,40 +83,46 @@ function pickBasics(ids: string[], excludeId?: string): string {
 
 export function entryPromptModifier(entryNumber: number): string {
   const tier = entryTier(entryNumber);
-  const uniquenessRule =
-    `UNIQUENESS: This is lesson ${entryNumber}. Every phrase must be COMPLETELY DIFFERENT ` +
-    `from anything a beginner would say in lesson 1 or any other grocery/shopping/travel ` +
-    `scene — use a specific vocabulary set that belongs ONLY to this exact scene, ` +
-    `scenario, and lesson number. The opening phrase must immediately name a specific ` +
-    `object, product, or action from this scenario (not a generic opener).`;
+  const scaffoldRule =
+    `CURRICULUM SCAFFOLDING: This is lesson ${entryNumber}. Do NOT repeat prior ` +
+    `lesson openings verbatim, but DO reuse high-frequency words and short patterns ` +
+    `the learner already practiced (greetings, please/thanks, simple Q&A) and BUILD ` +
+    `ON them — extend a familiar stub with new scene vocabulary (e.g. "where is…" → ` +
+    `"where is the train station?", "I want…" → "I want two tickets please"). ` +
+    `Within this lesson's 4 cues, each line should reuse or extend words from earlier ` +
+    `cues in the same conversation so difficulty climbs gradually, not randomly.`;
 
   if (tier === "basics") {
+    const lessonCap =
+      entryNumber === 1
+        ? ` LESSON 1: absolute basics — greetings only ("hi", "how are you", "nice to meet you"). 2–5 words.`
+        : entryNumber === 2
+          ? ` LESSON 2: short conversation starters about daily life — "what are you doing", "what did you eat", simple questions. 3–6 words max, no directions or complex requests.`
+          : entryNumber === 3
+            ? ` LESSON 3: simple clothes & colors — "I like your shirt", "is it new?", "red", "blue". Basic statements, 3–7 words.`
+            : entryNumber === 4
+              ? ` LESSON 4: basic weather — "it's hot", "it's raining", "nice day", "do you want to go outside?". 3–7 words.`
+              : ` LESSON 5: family introductions — "this is my mom", "do you have a brother?", simple family terms. 3–7 words.`;
     return (
-      `Entry ${entryNumber} — absolute beginner (HelloChinese-style patterns). ` +
-      `Use short, practical sentence templates: self-introduction, simple Q&A, ` +
-      `"what is this?", "how are you?", "nice to meet you", "thank you / please". ` +
-      `2–6 words per cue. Each of the ${4} cues must use a DIFFERENT pattern — ` +
-      `no repeated openers. Keep vocabulary high-frequency but vary the structure ` +
-      `within the scene so dice rerolls feel fresh.`
+      `Entry ${entryNumber} — absolute beginner (HelloChinese / Duolingo-style patterns). ` +
+      `Use short, practical sentence templates with high-frequency words. ` +
+      `Each of the 4 cues must use a DIFFERENT pattern — no repeated openers. ` +
+      `Cue 2–4 should lightly echo a word from cue 1 so the mini-conversation feels connected.${lessonCap}`
     );
   }
   if (tier === "everyday") {
     return (
       `Entry ${entryNumber} — early learner. Keep cues short (4–10 words). ` +
-      `Use the situational context to drive ALL four phrases — do NOT fall back to ` +
-      `generic "thank you", "please", "hello", "you're welcome", or any phrase ` +
-      `that could appear in a lesson 1 introductory lesson. ` +
-      `Every cue must be FRESH vocabulary that a beginner would encounter in ` +
-      `this specific situation for the first time. ` +
-      `Build naturally within the scene: set up a situation, ask/answer questions ` +
-      `relevant to the setting, keep sentences short but contextually meaningful. ` +
-      uniquenessRule
+      `Use the situational context for ALL four phrases. Prefer recycling lesson-1 ` +
+      `function words while introducing 1–2 NEW content words per cue tied to this scene. ` +
+      `Build naturally within the scene: set up → ask → clarify → close. ` +
+      scaffoldRule
     );
   }
   return (
     `Entry ${entryNumber} — situational conversation, 6–14 words per cue. ` +
-    `Introduce new vocabulary and more complex ideas relevant to the scene. ` +
-    `Never repeat phrases from basic greeting or polite expression lessons. ` +
-    uniquenessRule
+    `Combine familiar patterns with richer scene vocabulary and slightly more complex ` +
+    `clauses (reason, preference, comparison) while staying spoken and natural. ` +
+    scaffoldRule
   );
 }
