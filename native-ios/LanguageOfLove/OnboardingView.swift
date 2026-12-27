@@ -1,7 +1,9 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 struct OnboardingView: View {
-    enum Mode { case form, invite, signIn }
+    enum Mode { case form, photo, invite, signIn }
     enum FormKind: String, CaseIterable {
         case start = "Start"
         case join = "Join partner"
@@ -36,6 +38,15 @@ struct OnboardingView: View {
     @State private var emailStatus: EmailStatus = .idle
     @State private var emailError: String?
 
+    // Profile photo onboarding step state
+    @State private var pendingCoupleState: UserCoupleState?
+    @State private var pendingInviteToken: String?
+    @State private var nextModeAfterPhoto: Mode?
+    @State private var onboardingAvatarUrl: String?
+    @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var pendingCropImage: IdentifiableUIImage?
+    @State private var savingOnboardingAvatar = false
+
     private enum EmailStatus {
         case idle, sending, sent, manual, error
     }
@@ -47,15 +58,31 @@ struct OnboardingView: View {
 
     var body: some View {
         ZStack {
-            LOLTheme.background.ignoresSafeArea()
+            LOLTheme.canvasGradient.ignoresSafeArea()
 
-            if mode == .invite {
+            if mode == .photo {
+                photoSetupScreen
+            } else if mode == .invite {
                 inviteSuccess
             } else if mode == .signIn {
                 signInScreen
             } else {
                 mainFormLayout
             }
+        }
+        .onChange(of: selectedPhotoItem) { _, item in
+            guard let item else { return }
+            Task { await handleOnboardingPickedPhoto(item) }
+        }
+        .fullScreenCover(item: $pendingCropImage) { wrapped in
+            ProfilePhotoCropSheet(
+                image: wrapped.image,
+                onCancel: { pendingCropImage = nil },
+                onSave: { encoded in
+                    pendingCropImage = nil
+                    onboardingAvatarUrl = encoded
+                }
+            )
         }
     }
 
@@ -478,6 +505,18 @@ struct OnboardingView: View {
                         .foregroundStyle(LOLTheme.textSecondary)
                         .multilineTextAlignment(.center)
                 }
+
+                Button {
+                    finishOnboarding()
+                } label: {
+                    Text("Get started")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(LOLTheme.deepSlate)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(LOLTheme.periwinkle.opacity(0.35), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                }
+                .buttonStyle(.plain)
             }
             .padding(.horizontal, horizontalPadding)
             .padding(.top, 32)
@@ -491,6 +530,165 @@ struct OnboardingView: View {
             Spacer(minLength: 0)
         }
         .ignoresSafeArea(edges: .bottom)
+    }
+
+    private var photoSetupScreen: some View {
+        VStack(spacing: 0) {
+            topBranding
+                .padding(.top, 12)
+                .padding(.bottom, 28)
+
+            VStack(spacing: 24) {
+                Text("Add a profile photo")
+                    .font(.system(size: 26, weight: .bold))
+                    .foregroundStyle(LOLTheme.deepSlate)
+
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    ZStack(alignment: .bottomTrailing) {
+                        MemberAvatarView(
+                            name: name.trimmingCharacters(in: .whitespaces).isEmpty ? "You" : name,
+                            avatarDataUrl: onboardingAvatarUrl,
+                            size: 124,
+                            isPartner: false,
+                            ringColor: .white
+                        )
+                        .shadow(color: LOLTheme.deepSlate.opacity(0.12), radius: 14, y: 6)
+
+                        Circle()
+                            .fill(LOLTheme.deepSlate)
+                            .frame(width: 38, height: 38)
+                            .overlay(
+                                ScenarioLineIconView(
+                                    kind: .camera,
+                                    size: 19,
+                                    strokeWidth: 2.2,
+                                    color: .white
+                                )
+                            )
+                            .overlay(Circle().stroke(Color.white, lineWidth: 2.5))
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(savingOnboardingAvatar)
+
+                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                    Text(onboardingAvatarUrl == nil ? "Choose photo" : "Change photo")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(LOLTheme.accent)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(LOLTheme.periwinkle.opacity(0.24), in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(savingOnboardingAvatar)
+
+                if let error {
+                    Text(error)
+                        .font(.subheadline)
+                        .foregroundStyle(.red)
+                        .multilineTextAlignment(.center)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(spacing: 12) {
+                    Button {
+                        Task { await continueAfterPhotoStep() }
+                    } label: {
+                        Group {
+                            if savingOnboardingAvatar {
+                                ProgressView().tint(.white)
+                            } else {
+                                Text(onboardingAvatarUrl == nil ? "Continue" : "Save & continue")
+                                    .font(.system(size: 17, weight: .semibold))
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 17)
+                        .background(LOLTheme.heroGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(savingOnboardingAvatar)
+
+                    Button {
+                        onboardingAvatarUrl = nil
+                        Task { await continueAfterPhotoStep() }
+                    } label: {
+                        Text("Skip for now")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(LOLTheme.textSecondary)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(savingOnboardingAvatar)
+                }
+                .padding(.bottom, 36)
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.top, 36)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                CurvedFormPanel()
+                    .fill(LOLTheme.card)
+                    .shadow(color: .black.opacity(0.07), radius: 24, y: -4)
+            )
+        }
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    private func handleOnboardingPickedPhoto(_ item: PhotosPickerItem) async {
+        defer { selectedPhotoItem = nil }
+        do {
+            guard let data = try await item.loadTransferable(type: Data.self),
+                  let image = UIImage(data: data) else {
+                error = "Could not read that photo. Try another image."
+                return
+            }
+            error = nil
+            pendingCropImage = IdentifiableUIImage(image: image)
+        } catch {
+            self.error = "Could not load that photo."
+        }
+    }
+
+    private func continueAfterPhotoStep() async {
+        if var pending = pendingCoupleState,
+           let avatar = onboardingAvatarUrl, !avatar.isEmpty {
+            savingOnboardingAvatar = true
+            defer { savingOnboardingAvatar = false }
+            do {
+                let updated = try await api.updateAvatar(
+                    coupleId: pending.session.coupleId,
+                    memberId: pending.memberId,
+                    avatarDataUrl: avatar
+                )
+                pending.session = updated
+                pendingCoupleState = pending
+            } catch {
+                if let idx = pending.session.members.firstIndex(where: { $0.id == pending.memberId }) {
+                    pending.session.members[idx].avatarDataUrl = avatar
+                    pendingCoupleState = pending
+                }
+            }
+        }
+
+        if let next = nextModeAfterPhoto {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                mode = next
+            }
+        } else {
+            finishOnboarding()
+        }
+    }
+
+    private func finishOnboarding() {
+        guard let pending = pendingCoupleState else { return }
+        session.save(pending, inviteToken: pendingInviteToken)
+        if let member = session.currentMember {
+            session.syncChineseVariant(forLanguageCode: member.speaks)
+            session.syncChineseVariant(forLanguageCode: member.learning)
+        }
     }
 
     // MARK: - Logic
@@ -564,43 +762,52 @@ struct OnboardingView: View {
                 partnerName: partnerName.trimmingCharacters(in: .whitespaces),
                 partnerEmail: partner
             )
-            session.save(UserCoupleState(memberId: res.memberId, session: res.session), inviteToken: res.inviteToken)
-            session.syncChineseVariant(forLanguageCode: speaks)
-            session.syncChineseVariant(forLanguageCode: learning)
+            pendingCoupleState = UserCoupleState(memberId: res.memberId, session: res.session)
+            pendingInviteToken = res.inviteToken
             createdCode = res.session.inviteCode
-            mode = .invite
-
-            let inviteResult = try await api.sendInvite(
-                to: partner,
-                starterName: name,
-                coupleId: res.session.coupleId
-            )
-            if let newCode = inviteResult.code {
-                createdCode = newCode
-                let updatedSession = CoupleSession(
-                    coupleId: res.session.coupleId,
-                    inviteCode: newCode,
-                    members: res.session.members,
-                    starterEmail: res.session.starterEmail,
-                    partnerEmail: res.session.partnerEmail,
-                    createdAt: res.session.createdAt
-                )
-                session.updateSession(updatedSession)
+            nextModeAfterPhoto = .invite
+            withAnimation(.easeInOut(duration: 0.2)) {
+                mode = .photo
             }
-            switch inviteResult.outcome {
-            case .sent:
-                emailStatus = .sent
-            case .notConfigured:
-                emailStatus = .manual
+
+            // Send invite email in background so photo setup opens immediately.
+            let starterName = name
+            let coupleId = res.session.coupleId
+            Task {
+                do {
+                    let inviteResult = try await api.sendInvite(
+                        to: partner,
+                        starterName: starterName,
+                        coupleId: coupleId
+                    )
+                    if let newCode = inviteResult.code {
+                        createdCode = newCode
+                        if var pending = pendingCoupleState {
+                            pending.session = CoupleSession(
+                                coupleId: pending.session.coupleId,
+                                inviteCode: newCode,
+                                members: pending.session.members,
+                                starterEmail: pending.session.starterEmail,
+                                partnerEmail: pending.session.partnerEmail,
+                                createdAt: pending.session.createdAt
+                            )
+                            pendingCoupleState = pending
+                        }
+                    }
+                    switch inviteResult.outcome {
+                    case .sent:
+                        emailStatus = .sent
+                    case .notConfigured:
+                        emailStatus = .manual
+                    }
+                } catch {
+                    emailStatus = .error
+                    emailError = error.localizedDescription
+                }
             }
         } catch {
-            if mode == .invite {
-                emailStatus = .error
-                emailError = error.localizedDescription
-            } else {
-                self.error = error.localizedDescription
-                emailStatus = .idle
-            }
+            self.error = error.localizedDescription
+            emailStatus = .idle
         }
     }
 
@@ -634,13 +841,11 @@ struct OnboardingView: View {
                 code: inviteCode.uppercased(),
                 name: name.trimmingCharacters(in: .whitespaces)
             )
-            session.save(
-                UserCoupleState(memberId: res.memberId, session: res.session),
-                inviteToken: res.inviteToken
-            )
-            if let member = session.currentMember {
-                session.syncChineseVariant(forLanguageCode: member.speaks)
-                session.syncChineseVariant(forLanguageCode: member.learning)
+            pendingCoupleState = UserCoupleState(memberId: res.memberId, session: res.session)
+            pendingInviteToken = res.inviteToken
+            nextModeAfterPhoto = nil
+            withAnimation(.easeInOut(duration: 0.2)) {
+                mode = .photo
             }
         } catch {
             self.error = error.localizedDescription

@@ -172,6 +172,7 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         var attempts: [(AVCaptureSession.Preset, Bool)] = []
         if preferAudio {
             attempts.append(contentsOf: [
+                (.photo, true),
                 (.hd1280x720, true),
                 (.hd1920x1080, true),
                 (.vga640x480, true),
@@ -179,6 +180,7 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
             ])
         }
         attempts.append(contentsOf: [
+            (.photo, false),
             (.hd1280x720, false),
             (.vga640x480, false),
             (.medium, false),
@@ -242,12 +244,36 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
 
         session.addOutput(movieOutput)
 
-        // Apply noise reduction and low-light boost when supported.
+        // Use the widest uncropped front-camera FOV (like the default Camera app)
+        // and apply low-light boost when supported.
         if let device = session.inputs
             .compactMap({ $0 as? AVCaptureDeviceInput })
             .first(where: { $0.device.position == .front })?.device {
             do {
                 try device.lockForConfiguration()
+                if preset == .photo {
+                    let candidates = device.formats.filter { fmt in
+                        let dims = CMVideoFormatDescriptionGetDimensions(fmt.formatDescription)
+                        let w = Int(dims.width)
+                        let h = Int(dims.height)
+                        guard w > 0, h > 0, w <= 1920 else { return false }
+                        let ratio = Double(w) / Double(h)
+                        let isFourThree = abs(ratio - (4.0 / 3.0)) < 0.08
+                        let supports30 = fmt.videoSupportedFrameRateRanges.contains { $0.maxFrameRate >= 29.5 }
+                        return isFourThree && supports30
+                    }
+                    if let widest = candidates.max(by: { lhs, rhs in
+                        if abs(lhs.videoFieldOfView - rhs.videoFieldOfView) > 0.5 {
+                            return lhs.videoFieldOfView < rhs.videoFieldOfView
+                        }
+                        let lDims = CMVideoFormatDescriptionGetDimensions(lhs.formatDescription)
+                        let rDims = CMVideoFormatDescriptionGetDimensions(rhs.formatDescription)
+                        return lDims.width < rDims.width
+                    }) {
+                        device.activeFormat = widest
+                    }
+                }
+                device.videoZoomFactor = device.minAvailableVideoZoomFactor
                 if device.isLowLightBoostSupported {
                     device.automaticallyEnablesLowLightBoostWhenAvailable = true
                 }
@@ -262,6 +288,9 @@ final class RecordCameraRecorder: NSObject, ObservableObject {
         // Configure the movie output connection AFTER commit — connections are
         // fully populated only once the session configuration is committed.
         if let connection = movieOutput.connection(with: .video) {
+            if connection.isVideoStabilizationSupported {
+                connection.preferredVideoStabilizationMode = .off
+            }
             if connection.isVideoMirroringSupported {
                 connection.automaticallyAdjustsVideoMirroring = false
                 connection.isVideoMirrored = true

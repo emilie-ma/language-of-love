@@ -14,6 +14,7 @@ struct ProfileSettingsSheet: View {
     @State private var savingLanguage = false
     @State private var saveError: String?
     @State private var selectedPhotoItem: PhotosPickerItem?
+    @State private var pendingCropImage: IdentifiableUIImage?
     @State private var uploadingAvatar = false
     var onSaved: () -> Void
 
@@ -220,6 +221,16 @@ struct ProfileSettingsSheet: View {
                 guard let item else { return }
                 Task { await handlePickedPhoto(item) }
             }
+            .fullScreenCover(item: $pendingCropImage) { wrapped in
+                ProfilePhotoCropSheet(
+                    image: wrapped.image,
+                    onCancel: { pendingCropImage = nil },
+                    onSave: { encoded in
+                        pendingCropImage = nil
+                        Task { await persistAvatar(encoded) }
+                    }
+                )
+            }
         }
     }
 
@@ -316,12 +327,11 @@ struct ProfileSettingsSheet: View {
         }
         do {
             guard let data = try await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let encoded = AvatarImageCodec.encodeJPEGDataURL(from: image) else {
+                  let image = UIImage(data: data) else {
                 saveError = "Could not read that photo. Try another image."
                 return
             }
-            await persistAvatar(encoded)
+            pendingCropImage = IdentifiableUIImage(image: image)
         } catch {
             saveError = "Could not load that photo."
         }
@@ -338,10 +348,8 @@ struct ProfileSettingsSheet: View {
                 avatarDataUrl: dataUrl
             )
             session.updateSession(updated)
-            onSaved()
         } catch {
             session.updateAvatarLocally(avatarDataUrl: dataUrl)
-            onSaved()
         }
     }
 

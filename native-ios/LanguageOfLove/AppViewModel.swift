@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 final class AppViewModel: ObservableObject {
     @Published var lessons: [Lesson] = []
+    @Published var sentLessons: [Lesson] = []
     @Published var isLoadingLessons = false
     @Published var errorMessage: String?
     /// While true, Record tab defers its camera so the launch overlay can use it.
@@ -20,7 +21,8 @@ final class AppViewModel: ObservableObject {
         pollTask = Task {
             while !Task.isCancelled {
                 await refreshCoupleSession()
-                try? await Task.sleep(for: .seconds(5))
+                let hasPartner = (store.coupleState?.session.members.count ?? 0) >= 2
+                try? await Task.sleep(for: .seconds(hasPartner ? 15 : 5))
             }
         }
     }
@@ -66,8 +68,11 @@ final class AppViewModel: ObservableObject {
         isLoadingLessons = true
         defer { isLoadingLessons = false }
 
-        let cached = inboxLessons(from: store.cachedLessons(coupleId: coupleId))
-        if !cached.isEmpty { lessons = cached }
+        let cachedAll = store.cachedLessons(coupleId: coupleId)
+        let cachedInbox = inboxLessons(from: cachedAll)
+        if !cachedInbox.isEmpty { lessons = cachedInbox }
+        let cachedSent = authoredLessons(from: cachedAll)
+        if !cachedSent.isEmpty { sentLessons = cachedSent }
 
         do {
             let fetched = try await api.fetchLessons(
@@ -76,6 +81,7 @@ final class AppViewModel: ObservableObject {
             )
             let merged = store.mergeLessons(fetched, coupleId: coupleId)
             lessons = inboxLessons(from: merged)
+            sentLessons = authoredLessons(from: merged)
 
             // Recompute sentLessonCount from actual authored lessons so it survives
             // sign-out/sign-in and stays accurate even when the local counter drifts.
@@ -110,6 +116,7 @@ final class AppViewModel: ObservableObject {
     func deleteLesson(id: String) async {
         guard let state = store.coupleState else { return }
         lessons.removeAll { $0.id == id }
+        sentLessons.removeAll { $0.id == id }
         errorMessage = nil
         store.removeLesson(id: id, coupleId: state.session.coupleId)
         do {
@@ -122,6 +129,7 @@ final class AppViewModel: ObservableObject {
     /// Called on logout to reset lesson state so the next session starts fresh.
     func clearLessons() {
         lessons = []
+        sentLessons = []
         errorMessage = nil
     }
 
@@ -150,10 +158,18 @@ final class AppViewModel: ObservableObject {
     }
 
     private func inboxLessons(from all: [Lesson]) -> [Lesson] {
-        guard let state = store.coupleState else { return all }
+        guard store.coupleState != nil else { return all }
         return all.filter { lesson in
             if lesson.kind == .starter || lesson.topic == "starter" { return false }
             return !isAuthor(of: lesson)
+        }
+    }
+
+    private func authoredLessons(from all: [Lesson]) -> [Lesson] {
+        guard store.coupleState != nil else { return [] }
+        return all.filter { lesson in
+            if lesson.kind == .starter || lesson.topic == "starter" { return false }
+            return isAuthor(of: lesson)
         }
     }
 

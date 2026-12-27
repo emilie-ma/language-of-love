@@ -457,7 +457,6 @@ final class RecordViewModel: ObservableObject {
 
             let spoken = appModel.spokenLanguageCode()
             store.syncChineseVariant(forLanguageCode: spoken)
-            let partner = store.partner
             let conversationTurns: [[String: Any]] = cues.prefix(AppConfig.lessonPhraseCount).map { cue in
                 var turn: [String: Any] = [
                     "role": cue.role ?? "teacher",
@@ -474,7 +473,7 @@ final class RecordViewModel: ObservableObject {
                 return turn
             }
 
-            _ = try await api.createLesson([
+            let created = try await api.createLesson([
                 "coupleId": state.session.coupleId,
                 "topic": scenarioId,
                 "script": allCues,
@@ -494,14 +493,19 @@ final class RecordViewModel: ObservableObject {
 
             // Increment BEFORE refreshLessons so loadCues picks up the new count.
             store.incrementSentLessonCount(coupleId: state.session.coupleId, memberId: member.id, language: spoken)
+            if !appModel.sentLessons.contains(where: { $0.id == created.id }) {
+                appModel.sentLessons.insert(created, at: 0)
+            }
 
             for seg in segments {
                 try? FileManager.default.removeItem(at: seg.fileURL)
             }
             segments = []
             showReview = false
-            await appModel.refreshLessons()
-            await loadCues(appModel: appModel)
+            Task {
+                await appModel.refreshLessons()
+                await loadCues(appModel: appModel)
+            }
             return true
         } catch {
             self.error = error.localizedDescription
@@ -621,13 +625,45 @@ struct RecordView: View {
             }
 
             if sentToast {
-                Text("Lesson sent!")
-                    .font(.subheadline.bold())
+                VStack(spacing: 14) {
+                    ZStack {
+                        Circle()
+                            .fill(.ultraThinMaterial)
+                            .frame(width: 96, height: 96)
+                            .overlay(
+                                Circle()
+                                    .stroke(
+                                        LinearGradient(
+                                            colors: [LOLTheme.periwinkle, LOLTheme.seafoam],
+                                            startPoint: .topLeading,
+                                            endPoint: .bottomTrailing
+                                        ),
+                                        lineWidth: 3
+                                    )
+                            )
+                            .shadow(color: LOLTheme.deepSlate.opacity(0.25), radius: 18, y: 8)
+
+                        ScenarioLineIconView(
+                            kind: .check,
+                            size: 40,
+                            strokeWidth: 3.0,
+                            color: .white
+                        )
+                    }
+
+                    Text(
+                        session.partner.map { "Sent to \($0.name)" } ?? "Sent!"
+                    )
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
                     .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial)
-                    .clipShape(Capsule())
-                    .zIndex(60)
+                    .padding(.vertical, 7)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(Color.white.opacity(0.35), lineWidth: 1))
+                }
+                .transition(.scale(scale: 0.78).combined(with: .opacity))
+                .zIndex(60)
+                .allowsHitTesting(false)
             }
         }
         .textCase(.lowercase)
@@ -654,11 +690,6 @@ struct RecordView: View {
         .onChange(of: appModel.openingAnimationActive) { _, animating in
             guard !animating, isActive else { return }
             Task { await model.recorder.configureIfNeeded() }
-        }
-        .onChange(of: model.recorder.isReady) { _, ready in
-            if ready && isActive {
-                Task { await model.recorder.resumeSession() }
-            }
         }
         .onChange(of: session.currentMember?.speaks) { old, new in
             guard old != nil, new != nil, old != new, isActive else { return }
@@ -1076,9 +1107,13 @@ struct RecordView: View {
                     Button {
                         Task {
                             if await model.sendLesson(appModel: appModel) {
-                                sentToast = true
-                                try? await Task.sleep(for: .seconds(2))
-                                sentToast = false
+                                withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
+                                    sentToast = true
+                                }
+                                try? await Task.sleep(for: .milliseconds(1650))
+                                withAnimation(.easeOut(duration: 0.25)) {
+                                    sentToast = false
+                                }
                             }
                         }
                     } label: {

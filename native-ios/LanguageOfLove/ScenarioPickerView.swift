@@ -2,7 +2,7 @@ import SwiftUI
 
 enum ScenarioCategory: String, CaseIterable, Identifiable {
     case all = "ALL"
-    case beginner = "Beginner"
+    case beginner = "Basic words"
     case food = "Food & Dates"
     case travel = "Travel"
     case daily = "Daily Life"
@@ -237,12 +237,21 @@ struct ScenarioPickerView: View {
 
                     Spacer()
 
-                    ScenarioLineIconView(
-                        kind: item.icon,
-                        size: 26,
-                        strokeWidth: 1.6,
-                        color: LOLTheme.deepSlate.opacity(0.78)
-                    )
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.white.opacity(0.72))
+                            .frame(width: 38, height: 38)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                    .stroke(Color.white.opacity(0.9), lineWidth: 1)
+                            )
+                        ScenarioLineIconView(
+                            kind: item.icon,
+                            size: 22,
+                            strokeWidth: 2.35,
+                            color: LOLTheme.deepSlate.opacity(0.86)
+                        )
+                    }
                 }
             }
             .padding(14)

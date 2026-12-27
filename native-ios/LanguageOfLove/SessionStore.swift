@@ -46,7 +46,9 @@ final class SessionStore: ObservableObject {
 
     func updateSession(_ session: CoupleSession) {
         guard var state = coupleState else { return }
-        state.session = mergePreservingPendingTeachingLanguage(session, memberId: state.memberId)
+        let merged = mergePreservingPendingTeachingLanguage(session, memberId: state.memberId)
+        guard merged != state.session else { return }
+        state.session = merged
         save(state)
     }
 

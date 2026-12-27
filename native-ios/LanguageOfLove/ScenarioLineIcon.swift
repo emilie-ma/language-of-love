@@ -23,15 +23,15 @@ enum ScenarioLineIconKind {
 struct ScenarioLineIconView: View {
     let kind: ScenarioLineIconKind
     var size: CGFloat = 26
-    var strokeWidth: CGFloat = 1.65
-    var color: Color = LOLTheme.deepSlate.opacity(0.75)
+    var strokeWidth: CGFloat = 2.35
+    var color: Color = LOLTheme.deepSlate.opacity(0.86)
 
     var body: some View {
         ScenarioLineIconShape(kind: kind)
             .stroke(
                 color,
                 style: StrokeStyle(
-                    lineWidth: strokeWidth * size / 24,
+                    lineWidth: max(1.9, strokeWidth * size / 24),
                     lineCap: .round,
                     lineJoin: .round
                 )

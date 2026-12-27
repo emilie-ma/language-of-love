@@ -38,12 +38,14 @@ struct APIClient {
     private func request<T: Decodable>(
         _ path: String,
         method: String = "GET",
-        body: [String: Any]? = nil
+        body: [String: Any]? = nil,
+        timeout: TimeInterval = 15
     ) async throws -> T {
         guard let url = URL(string: path, relativeTo: baseURL) else { throw APIError.invalidURL }
 
         var req = URLRequest(url: url)
         req.httpMethod = method
+        req.timeoutInterval = timeout
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let body {
             req.httpBody = try JSONSerialization.data(withJSONObject: body)
@@ -283,7 +285,7 @@ struct APIClient {
 
     func createLesson(_ payload: [String: Any]) async throws -> Lesson {
         struct Created: Decodable { let lesson: Lesson }
-        let res: Created = try await request("/api/lessons", method: "POST", body: payload)
+        let res: Created = try await request("/api/lessons", method: "POST", body: payload, timeout: 45)
         return res.lesson
     }
 
