@@ -625,8 +625,12 @@ export function buildConversationBatchPrompt(opts: {
   chineseVariant?: "simplified" | "traditional";
   /** Extra constraints from entry-based progression. */
   entryModifier?: string;
-  /** Phrase keys already used in prior lessons — must not appear again. */
+  /** Phrase keys already used in prior lessons — avoid verbatim repeats. */
   usedPhraseKeys?: string[];
+  /** Adaptive difficulty tier 1 (Basic words) through 4 (Real conversations). */
+  difficultyLevel?: number;
+  /** Important words/phrases from recent lessons to naturally recycle & reinforce. */
+  reinforcePhrases?: string[];
 }): string {
   const {
     cueLang,
@@ -638,6 +642,8 @@ export function buildConversationBatchPrompt(opts: {
     chineseVariant,
     entryModifier,
     usedPhraseKeys,
+    difficultyLevel,
+    reinforcePhrases,
   } = opts;
   const chineseRule =
     chineseVariant === "traditional"
@@ -647,18 +653,38 @@ export function buildConversationBatchPrompt(opts: {
         : "";
   const hintInstruction = sameLang
     ? `- Hint: empty string for each item — same language as cue.`
-    : `- Hint language: ${hintLang} (short translation, 8-14 words each).`;
+    : `- Hint language: ${hintLang} (short translation, 5-12 words each).`;
+
+  const levelGuidance = (() => {
+    switch (difficultyLevel) {
+      case 1:
+        return "DIFFICULTY LEVEL 1 (Basic words): Keep every line very short (2–6 words) using only high-frequency core words and simple patterns so the learner builds an intuitive feel for the language. No complex or textbook vocabulary.";
+      case 2:
+        return "DIFFICULTY LEVEL 2 (Everyday life): Short, practical sentences (4–9 words) using common everyday verbs and nouns. Reuse foundational structures naturally instead of throwing in rare terms.";
+      case 3:
+        return "DIFFICULTY LEVEL 3 (Out & about): Natural conversational lines (6–12 words) for real-world situations. Combine familiar core words with a few useful new expressions.";
+      case 4:
+        return "DIFFICULTY LEVEL 4 (Real conversations): Warm, natural partner chat (8–14 words). Keep language spoken, idiomatic, and approachable — never academic or overly complex.";
+      default:
+        return "";
+    }
+  })();
+
+  const reinforceBlock =
+    reinforcePhrases && reinforcePhrases.length > 0
+      ? `\nSPACED REPETITION (important — naturally weave 1–2 key words or patterns from these recent phrases into the new lines so the learner hears and practices them again in a fresh context):\n${reinforcePhrases.slice(0, 8).map((p) => `  • "${p}"`).join("\n")}\n`
+      : "";
 
   const avoidBlock =
     usedPhraseKeys && usedPhraseKeys.length > 0
-      ? `\nPRIOR LESSON OPENINGS (do not copy these openings verbatim — reuse individual words freely to scaffold upward):\n${usedPhraseKeys.map((k) => `  • "${k}"`).join("\n")}\n`
+      ? `\nPRIOR LESSON OPENINGS (do not copy these verbatim, but DO reuse their high-frequency words and sentence patterns so the learner builds familiarity):\n${usedPhraseKeys.slice(0, 12).map((k) => `  • "${k}"`).join("\n")}\n`
       : "";
 
   return `Generate exactly ${count} SENDER prompts for a progressive partner conversation script.
 
 Scenario: ${scenarioLabel} — ${scenarioHint}
-${entryModifier ? `\n${entryModifier}\n` : ""}${avoidBlock}
-The person RECORDING teaches their partner by saying 4 lines in ${cueLang}. Their partner will practice responding separately — the recorder does NOT say the partner's lines.
+${levelGuidance ? `\n${levelGuidance}\n` : ""}${entryModifier ? `\n${entryModifier}\n` : ""}${reinforceBlock}${avoidBlock}
+The person RECORDING teaches their partner by saying ${count} lines in ${cueLang}. Their partner will practice responding separately — the recorder does NOT say the partner's lines.
 
 Script shape (example — later cues build on earlier words):
 1. cue: "Hi, how are you?" → partnerLine: "I'm good, how are you?"
@@ -669,11 +695,11 @@ Script shape (example — later cues build on earlier words):
 Each new cue is the sender's NEXT line in the conversation — NOT an answer to their own previous line. The partner's imagined reply happens off-camera between cues.
 
 Constraints:
-- "cue" MUST be in ${cueLang} — natural spoken language, 2–14 words for basics / 6–18 for situational.
+- "cue" MUST be in ${cueLang} — natural spoken language focused on high-frequency words learners actually use every day.
 - "partnerLine" MUST be in ${cueLang} — a natural reply the partner would say to that cue.
 ${sameLang ? "" : `- "partnerLineHint" MUST be in ${hintLang} — brief meaning of partnerLine (3-8 words).\n`}${hintInstruction.replace(/each item/g, "each cue")}
-- Progressive scaffolding: short common phrases first, then phrases that reuse those words and add scene-specific vocabulary.
-- Progressive, logical small talk — not four unrelated greetings.
+- Progressive scaffolding: repeat and reinforce important core words across the ${count} turns so the learner absorbs sentence rhythm and builds intuition for the language instead of memorizing obscure words.
+- Progressive, logical everyday chat specifically about "${scenarioLabel}" — not four unrelated greetings.
 - NO romantic mush. Practical everyday partner chat.
 - Do NOT alternate roles in separate array items — each object has BOTH cue and partnerLine.
 ${chineseRule ? `${chineseRule}\n` : ""}

@@ -28,12 +28,18 @@ interface Body {
   chineseVariant?: "simplified" | "traditional";
   /** Situation id (vacation, restaurant, …). Omit to pick one at random. */
   scenarioId?: string;
+  /** Human-readable scenario title (used for expanded daily scenarios). */
+  scenarioTitle?: string;
   /** When true with no scenarioId, pick a new random scenario (dice). */
   shuffleScenario?: boolean;
   /** 1-based lesson entry for this couple — drives phrase difficulty. */
   entryNumber?: number;
-  /** phraseKey() values of cues already used in prior lessons — never repeat. */
+  /** Explicit adaptive difficulty tier (1–4). */
+  difficultyLevel?: number;
+  /** phraseKey() values of cues already used in prior lessons — avoid verbatim repeats. */
   usedPhraseKeys?: string[];
+  /** Important phrases from recent lessons to naturally reinforce/repeat. */
+  reinforcePhrases?: string[];
   /** Optional custom topic entered by the user ("Custom Lesson"). */
   customTopic?: string;
 }
@@ -92,18 +98,25 @@ async function fetchConversationBatch(
   entryNumber?: number,
   usedPhraseKeys?: string[],
   customTopic?: string,
+  scenarioTitle?: string,
+  difficultyLevel?: number,
+  reinforcePhrases?: string[],
 ): Promise<CueSuggestion[]> {
-  const scenario = scenarioById(scenarioId) ?? pickRandomScenario();
+  const knownScenario = scenarioById(scenarioId);
+  const scenario = knownScenario ?? pickRandomScenario();
   const cueLang = langName(partnerLearning);
   const hintLang = langName(speakerNative);
   const sameLang =
     partnerLearning.slice(0, 2).toLowerCase() ===
     speakerNative.slice(0, 2).toLowerCase();
 
+  const effectiveLabel =
+    customTopic?.trim() || scenarioTitle?.trim() || scenario.label;
   const effectiveHint = customTopic?.trim()
     ? `custom couple conversation about: ${customTopic.trim()}`
-    : scenario.promptHint;
-  const effectiveLabel = customTopic?.trim() || scenario.label;
+    : !knownScenario && scenarioTitle?.trim()
+      ? `everyday couple conversation about: ${scenarioTitle.trim()}`
+      : scenario.promptHint;
 
   const prompt = buildConversationBatchPrompt({
     cueLang,
@@ -113,8 +126,11 @@ async function fetchConversationBatch(
     scenarioHint: effectiveHint,
     scenarioLabel: effectiveLabel,
     chineseVariant,
-    entryModifier: entryNumber ? entryPromptModifier(entryNumber) : undefined,
+    entryModifier:
+      !difficultyLevel && entryNumber ? entryPromptModifier(entryNumber) : undefined,
     usedPhraseKeys: usedPhraseKeys?.length ? usedPhraseKeys : undefined,
+    difficultyLevel,
+    reinforcePhrases: reinforcePhrases?.length ? reinforcePhrases : undefined,
   });
 
   const res = await fetch("https://api.anthropic.com/v1/messages", {
@@ -171,7 +187,22 @@ export async function POST(request: Request) {
   const usedKeySet = new Set(usedPhraseKeys);
 
   const customTopic = body.customTopic?.trim().slice(0, 120) || "";
+  const scenarioTitle = body.scenarioTitle?.trim().slice(0, 120) || "";
+  const difficultyLevel =
+    typeof body.difficultyLevel === "number" &&
+    body.difficultyLevel >= 1 &&
+    body.difficultyLevel <= 4
+      ? Math.round(body.difficultyLevel)
+      : undefined;
+  const reinforcePhrases = Array.isArray(body.reinforcePhrases)
+    ? body.reinforcePhrases
+        .filter((p): p is string => typeof p === "string" && p.trim().length > 0)
+        .map((p) => p.trim().slice(0, 120))
+        .slice(0, 8)
+    : [];
+
   let scenarioId = body.scenarioId?.trim();
+  const requestedScenarioId = scenarioId;
   if (customTopic) {
     scenarioId = "conversation";
   } else if (!scenarioId || body.shuffleScenario) {
@@ -181,13 +212,18 @@ export async function POST(request: Request) {
       body.shuffleScenario ? scenarioId : undefined,
     );
   }
-  const scenario = scenarioById(scenarioId) ?? pickRandomScenario();
+  const knownScenario = scenarioId ? scenarioById(scenarioId) : undefined;
+  const scenario = knownScenario ?? pickRandomScenario();
 
   let cues: CueSuggestion[] = [];
   let source: "ai" | "static" = "static";
 
   const useStaticOnly =
-    !customTopic && isBasicEntry(entryNumber) && !body.shuffleScenario;
+    !customTopic &&
+    !scenarioTitle &&
+    !difficultyLevel &&
+    isBasicEntry(entryNumber) &&
+    !body.shuffleScenario;
 
   try {
     if (apiKey && !useStaticOnly) {
@@ -196,18 +232,25 @@ export async function POST(request: Request) {
         partnerLearning,
         speakerNative,
         count,
-        scenario.id,
+        requestedScenarioId || scenario.id,
         chineseVariant,
         entryNumber,
         usedPhraseKeys.length ? usedPhraseKeys : undefined,
         customTopic || undefined,
+        scenarioTitle || undefined,
+        difficultyLevel,
+        reinforcePhrases.length ? reinforcePhrases : undefined,
       );
-      // Remove any AI-generated cue that collides with a previously used phrase key.
-      const filtered = usedKeySet.size
-        ? aiCues.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
-        : aiCues;
+      // For custom topics, keep all AI turns even if common words overlap.
+      const filtered =
+        !customTopic && usedKeySet.size
+          ? aiCues.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
+          : aiCues;
       if (filtered.length >= count) {
         cues = filtered;
+        source = "ai";
+      } else if (aiCues.length >= count) {
+        cues = aiCues;
         source = "ai";
       } else {
         throw new Error("incomplete batch");
@@ -273,8 +316,8 @@ export async function POST(request: Request) {
       chineseVariant,
     ),
     source,
-    scenarioId: customTopic ? "custom" : scenario.id,
-    scenarioLabel: customTopic || scenario.label,
+    scenarioId: customTopic ? "custom" : (requestedScenarioId || scenario.id),
+    scenarioLabel: customTopic || scenarioTitle || scenario.label,
     entryNumber,
     entryTier: isBasicEntry(entryNumber) ? "basics" : "standard",
   });

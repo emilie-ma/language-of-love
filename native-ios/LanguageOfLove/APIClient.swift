@@ -307,9 +307,12 @@ struct APIClient {
         count: Int = 4,
         chineseVariant: ChineseVariant? = nil,
         scenarioId: String? = nil,
+        scenarioTitle: String? = nil,
         shuffleScenario: Bool = false,
         entryNumber: Int? = nil,
+        difficultyLevel: Int? = nil,
         usedPhraseKeys: [String]? = nil,
+        reinforcePhrases: [String]? = nil,
         customTopic: String? = nil
     ) async throws -> CueBatchResponse {
         var body: [String: Any] = [
@@ -323,19 +326,28 @@ struct APIClient {
         if let scenarioId {
             body["scenarioId"] = scenarioId
         }
+        if let scenarioTitle, !scenarioTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            body["scenarioTitle"] = scenarioTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
         if shuffleScenario {
             body["shuffleScenario"] = true
         }
         if let entryNumber {
             body["entryNumber"] = entryNumber
         }
+        if let difficultyLevel {
+            body["difficultyLevel"] = difficultyLevel
+        }
         if let usedPhraseKeys, !usedPhraseKeys.isEmpty {
             body["usedPhraseKeys"] = usedPhraseKeys
+        }
+        if let reinforcePhrases, !reinforcePhrases.isEmpty {
+            body["reinforcePhrases"] = reinforcePhrases
         }
         if let customTopic, !customTopic.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["customTopic"] = customTopic.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return try await request("/api/cue-batch", method: "POST", body: body)
+        return try await request("/api/cue-batch", method: "POST", body: body, timeout: 25)
     }
 
     func fetchCueSuggestion(

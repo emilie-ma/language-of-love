@@ -173,6 +173,21 @@ final class RecordViewModel: ObservableObject {
         return Array(keys)
     }
 
+    private func reinforcePhrases(appModel: AppViewModel) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for lesson in (appModel.sentLessons.prefix(4) + appModel.lessons.prefix(4)) {
+            for phrase in lesson.phrases {
+                let trimmed = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, !seen.contains(trimmed) else { continue }
+                seen.insert(trimmed)
+                result.append(trimmed)
+                if result.count >= 8 { return result }
+            }
+        }
+        return result
+    }
+
     func loadCues(appModel: AppViewModel) async {
         // Always recompute from current lesson count so lesson number advances after each send.
         lessonNumber = appModel.sentLessonCount + 1
@@ -184,15 +199,21 @@ final class RecordViewModel: ObservableObject {
             store.syncChineseVariant(forLanguageCode: spoken)
             store.syncChineseVariant(forLanguageCode: native)
             let variant = effectiveChineseVariant(for: spoken)
+            let deck = DailyLessonDeckStore.shared
+            deck.ensureFreshDay()
+            let initialScenario = deck.visibleScenarios.first
             let batch = try await api.fetchCueBatch(
                 partnerLearning: spoken,
                 speakerNative: native,
                 count: AppConfig.lessonPhraseCount,
                 chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
-                scenarioId: nil,          // let the server pick based on entryNumber
+                scenarioId: initialScenario?.id,
+                scenarioTitle: initialScenario?.title,
                 shuffleScenario: false,
                 entryNumber: lessonNumber,
-                usedPhraseKeys: phraseKeysForDedup(appModel: appModel)
+                difficultyLevel: initialScenario?.level.rawValue ?? deck.currentLevel.rawValue,
+                usedPhraseKeys: phraseKeysForDedup(appModel: appModel),
+                reinforcePhrases: reinforcePhrases(appModel: appModel)
             )
             cues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
             if let id = batch.scenarioId { scenarioId = id }
@@ -210,6 +231,10 @@ final class RecordViewModel: ObservableObject {
     func selectScenario(_ item: ScenarioItem, appModel: AppViewModel) async {
         guard canChangeScenario else { return }
         if item.id == scenarioId && !cues.isEmpty { return }
+        cues = []
+        scenarioId = item.id
+        scenarioLabel = item.title
+        error = nil
         isLoadingCues = true
         defer { isLoadingCues = false }
         do {
@@ -222,9 +247,12 @@ final class RecordViewModel: ObservableObject {
                 count: AppConfig.lessonPhraseCount,
                 chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
                 scenarioId: item.id,
+                scenarioTitle: item.title,
                 shuffleScenario: false,
                 entryNumber: lessonNumber,
-                usedPhraseKeys: Array(appModel.usedCueKeys())
+                difficultyLevel: item.level.rawValue,
+                usedPhraseKeys: Array(appModel.usedCueKeys()),
+                reinforcePhrases: reinforcePhrases(appModel: appModel)
             )
             let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
             guard !nextCues.isEmpty else {
@@ -243,28 +271,42 @@ final class RecordViewModel: ObservableObject {
 
     func selectCustomTopic(_ topic: String, appModel: AppViewModel) async {
         guard canChangeScenario else { return }
+        let trimmed = topic.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        // Clear previous preset cues right away so the camera shows the new custom topic loading
+        cues = []
+        scenarioId = "custom"
+        scenarioLabel = trimmed
+        error = nil
         isLoadingCues = true
         defer { isLoadingCues = false }
         do {
             let spoken = appModel.spokenLanguageCode()
             let native = appModel.nativeLanguageCode()
             let variant = effectiveChineseVariant(for: spoken)
+            let deck = DailyLessonDeckStore.shared
             let batch = try await api.fetchCueBatch(
                 partnerLearning: spoken,
                 speakerNative: native,
                 count: AppConfig.lessonPhraseCount,
                 chineseVariant: ChineseConverter.isChineseLang(spoken) ? variant : nil,
                 scenarioId: nil,
+                scenarioTitle: trimmed,
                 shuffleScenario: false,
                 entryNumber: lessonNumber,
+                difficultyLevel: deck.currentLevel.rawValue,
                 usedPhraseKeys: phraseKeysForDedup(appModel: appModel),
-                customTopic: topic
+                reinforcePhrases: reinforcePhrases(appModel: appModel),
+                customTopic: trimmed
             )
             let nextCues = batch.cues.map { localizeCue($0, spoken: spoken, native: native) }
-            guard !nextCues.isEmpty, canChangeScenario else { return }
+            guard !nextCues.isEmpty, canChangeScenario else {
+                self.error = "Could not generate a conversation for \"\(trimmed)\". Please try again."
+                return
+            }
             cues = nextCues
-            scenarioId = batch.scenarioId ?? "custom"
-            scenarioLabel = batch.scenarioLabel ?? topic
+            scenarioId = "custom"
+            scenarioLabel = trimmed
             cueLessonNumber = lessonNumber
         } catch {
             self.error = error.localizedDescription
@@ -493,6 +535,7 @@ final class RecordViewModel: ObservableObject {
 
             // Increment BEFORE refreshLessons so loadCues picks up the new count.
             store.incrementSentLessonCount(coupleId: state.session.coupleId, memberId: member.id, language: spoken)
+            DailyLessonDeckStore.shared.markCompleted(scenarioId: scenarioId)
             if !appModel.sentLessons.contains(where: { $0.id == created.id }) {
                 appModel.sentLessons.insert(created, at: 0)
             }
