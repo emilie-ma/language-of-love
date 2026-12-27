@@ -64,7 +64,8 @@ final class SessionStore: ObservableObject {
             name: me.name,
             speaks: teaching,
             learning: me.learning,
-            role: me.role
+            role: me.role,
+            avatarDataUrl: me.avatarDataUrl
         )
         for i in members.indices where members[i].id != state.memberId {
             let p = members[i]
@@ -73,7 +74,8 @@ final class SessionStore: ObservableObject {
                 name: p.name,
                 speaks: p.speaks,
                 learning: teaching,
-                role: p.role
+                role: p.role,
+                avatarDataUrl: p.avatarDataUrl
             )
         }
         state.session.members = members
@@ -83,6 +85,22 @@ final class SessionStore: ObservableObject {
             memberId: state.memberId,
             language: teaching
         )
+    }
+
+    func updateAvatarLocally(avatarDataUrl: String?) {
+        guard var state = coupleState else { return }
+        guard let index = state.session.members.firstIndex(where: { $0.id == state.memberId }) else { return }
+        let me = state.session.members[index]
+        let cleaned = avatarDataUrl?.trimmingCharacters(in: .whitespacesAndNewlines)
+        state.session.members[index] = CoupleMember(
+            id: me.id,
+            name: me.name,
+            speaks: me.speaks,
+            learning: me.learning,
+            role: me.role,
+            avatarDataUrl: (cleaned?.isEmpty == false) ? cleaned : nil
+        )
+        save(state)
     }
 
     func pendingTeachingLanguageForSync() -> String? {
@@ -141,7 +159,8 @@ final class SessionStore: ObservableObject {
                     name: m.name,
                     speaks: pending,
                     learning: m.learning,
-                    role: m.role
+                    role: m.role,
+                    avatarDataUrl: m.avatarDataUrl
                 )
             }
             return CoupleMember(
@@ -149,7 +168,8 @@ final class SessionStore: ObservableObject {
                 name: m.name,
                 speaks: m.speaks,
                 learning: pending,
-                role: m.role
+                role: m.role,
+                avatarDataUrl: m.avatarDataUrl
             )
         }
         return merged

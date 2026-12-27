@@ -34,6 +34,8 @@ interface Body {
   entryNumber?: number;
   /** phraseKey() values of cues already used in prior lessons — never repeat. */
   usedPhraseKeys?: string[];
+  /** Optional custom topic entered by the user ("Custom Lesson"). */
+  customTopic?: string;
 }
 
 interface RawTurn {
@@ -89,6 +91,7 @@ async function fetchConversationBatch(
   chineseVariant?: "simplified" | "traditional",
   entryNumber?: number,
   usedPhraseKeys?: string[],
+  customTopic?: string,
 ): Promise<CueSuggestion[]> {
   const scenario = scenarioById(scenarioId) ?? pickRandomScenario();
   const cueLang = langName(partnerLearning);
@@ -97,13 +100,18 @@ async function fetchConversationBatch(
     partnerLearning.slice(0, 2).toLowerCase() ===
     speakerNative.slice(0, 2).toLowerCase();
 
+  const effectiveHint = customTopic?.trim()
+    ? `custom couple conversation about: ${customTopic.trim()}`
+    : scenario.promptHint;
+  const effectiveLabel = customTopic?.trim() || scenario.label;
+
   const prompt = buildConversationBatchPrompt({
     cueLang,
     hintLang,
     sameLang,
     count,
-    scenarioHint: scenario.promptHint,
-    scenarioLabel: scenario.label,
+    scenarioHint: effectiveHint,
+    scenarioLabel: effectiveLabel,
     chineseVariant,
     entryModifier: entryNumber ? entryPromptModifier(entryNumber) : undefined,
     usedPhraseKeys: usedPhraseKeys?.length ? usedPhraseKeys : undefined,
@@ -162,8 +170,11 @@ export async function POST(request: Request) {
     : [];
   const usedKeySet = new Set(usedPhraseKeys);
 
+  const customTopic = body.customTopic?.trim().slice(0, 120) || "";
   let scenarioId = body.scenarioId?.trim();
-  if (!scenarioId || body.shuffleScenario) {
+  if (customTopic) {
+    scenarioId = "conversation";
+  } else if (!scenarioId || body.shuffleScenario) {
     scenarioId = scenarioForEntry(
       entryNumber,
       body.shuffleScenario,
@@ -175,7 +186,8 @@ export async function POST(request: Request) {
   let cues: CueSuggestion[] = [];
   let source: "ai" | "static" = "static";
 
-  const useStaticOnly = isBasicEntry(entryNumber) && !body.shuffleScenario;
+  const useStaticOnly =
+    !customTopic && isBasicEntry(entryNumber) && !body.shuffleScenario;
 
   try {
     if (apiKey && !useStaticOnly) {
@@ -188,6 +200,7 @@ export async function POST(request: Request) {
         chineseVariant,
         entryNumber,
         usedPhraseKeys.length ? usedPhraseKeys : undefined,
+        customTopic || undefined,
       );
       // Remove any AI-generated cue that collides with a previously used phrase key.
       const filtered = usedKeySet.size
@@ -203,6 +216,15 @@ export async function POST(request: Request) {
       throw new Error("no key");
     }
   } catch {
+    if (customTopic) {
+      return NextResponse.json(
+        {
+          error:
+            "Custom lessons are unavailable right now — try a preset scenario instead.",
+        },
+        { status: 503 },
+      );
+    }
     // Static fallback — skip any phrases that were used in prior lessons.
     const staticAll = pickStaticConversationBatch(
       scenario.id,
@@ -251,8 +273,8 @@ export async function POST(request: Request) {
       chineseVariant,
     ),
     source,
-    scenarioId: scenario.id,
-    scenarioLabel: scenario.label,
+    scenarioId: customTopic ? "custom" : scenario.id,
+    scenarioLabel: customTopic || scenario.label,
     entryNumber,
     entryTier: isBasicEntry(entryNumber) ? "basics" : "standard",
   });

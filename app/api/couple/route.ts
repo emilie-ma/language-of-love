@@ -337,6 +337,63 @@ async function handleCouplePost(request: Request) {
     return NextResponse.json({ session });
   }
 
+  if (action === "updateAvatar") {
+    const { coupleId, memberId, avatarDataUrl } = body as {
+      coupleId?: string;
+      memberId?: string;
+      avatarDataUrl?: string | null;
+    };
+    if (!coupleId?.trim() || !memberId?.trim()) {
+      return NextResponse.json(
+        { error: "coupleId and memberId are required" },
+        { status: 400 },
+      );
+    }
+
+    const raw = typeof avatarDataUrl === "string" ? avatarDataUrl.trim() : "";
+    const MAX_AVATAR_BYTES = 220_000;
+    if (raw) {
+      if (!/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(raw)) {
+        return NextResponse.json(
+          { error: "Avatar must be a JPEG, PNG, or WebP image." },
+          { status: 400 },
+        );
+      }
+      if (raw.length > MAX_AVATAR_BYTES) {
+        return NextResponse.json(
+          { error: "Profile photo is too large — pick a smaller image." },
+          { status: 413 },
+        );
+      }
+    }
+
+    const existing = await getCouple(coupleId.trim());
+    if (!existing) {
+      return NextResponse.json({ error: "Couple not found" }, { status: 404 });
+    }
+    const member = existing.members.find((m) => m.id === memberId.trim());
+    if (!member) {
+      return NextResponse.json(
+        { error: "Member not found on this couple" },
+        { status: 404 },
+      );
+    }
+
+    const members = existing.members.map((m) => {
+      if (m.id !== member.id) return m;
+      if (!raw) {
+        const rest = { ...m };
+        delete rest.avatarDataUrl;
+        return rest;
+      }
+      return { ...m, avatarDataUrl: raw };
+    });
+    const session: CoupleSession = { ...existing, members };
+    await saveCouple(session);
+
+    return NextResponse.json({ session });
+  }
+
   if (action === "refreshInviteCode") {
     const { coupleId } = body as { coupleId?: string };
     if (!coupleId?.trim()) {

@@ -18,6 +18,8 @@ export interface JournalCardProps {
   role: JournalCardRole;
   /** Partner or author display name for the diary line. */
   displayName: string;
+  /** Optional profile photo data URL for the author/partner. */
+  avatarDataUrl?: string;
   /** Where the card links to. Defaults to /practice/{id}. */
   href?: string;
 }
@@ -38,6 +40,7 @@ export function JournalCard({
   lesson,
   role,
   displayName,
+  avatarDataUrl,
   href,
 }: JournalCardProps) {
   const excerpt = lessonExcerpt(lesson);
@@ -90,7 +93,16 @@ export function JournalCard({
     <Link href={target} className="journal-card">
       <div className="journal-card-top">
         <div className="journal-avatar" aria-hidden>
-          {initialFor(displayName)}
+          {avatarDataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={avatarDataUrl}
+              alt=""
+              style={{ width: "100%", height: "100%", objectFit: "cover", borderRadius: "50%" }}
+            />
+          ) : (
+            initialFor(displayName)
+          )}
         </div>
         <div className="journal-card-meta">
           <p className="journal-headline">{headline}</p>

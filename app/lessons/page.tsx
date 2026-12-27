@@ -187,6 +187,7 @@ function LessonsContent() {
                         lesson={l}
                         role="recipient"
                         displayName={`From ${l.createdBy}`}
+                        avatarDataUrl={partner?.avatarDataUrl}
                         href={`/practice/${l.id}`}
                       />
                       <button
