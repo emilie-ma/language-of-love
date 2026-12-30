@@ -11,7 +11,13 @@ struct LanguageOfLoveApp: App {
                 .environmentObject(appModel)
                 .environmentObject(session)
                 .preferredColorScheme(.light)
+                .task {
+                    await AuthManager.shared.restoreSession(sessionStore: session)
+                }
                 .onOpenURL { url in
+                    if AuthManager.shared.handleIncomingURL(url) {
+                        return
+                    }
                     guard let token = AuthLinkRouter.loginToken(from: url) else { return }
                     Task {
                         do {

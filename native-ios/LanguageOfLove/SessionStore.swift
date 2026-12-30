@@ -189,6 +189,7 @@ final class SessionStore: ObservableObject {
         }
         coupleState = nil
         inviteToken = nil
+        AuthManager.shared.signOut()
         UserDefaults.standard.removeObject(forKey: sessionKey)
         UserDefaults.standard.removeObject(forKey: memberKey)
         UserDefaults.standard.removeObject(forKey: inviteTokenKey)
