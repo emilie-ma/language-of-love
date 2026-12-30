@@ -15,6 +15,7 @@ import {
   scenarioForEntry,
 } from "@/lib/entry-progression";
 import { pickRandomScenario, scenarioById } from "@/lib/scenarios";
+import { buildCustomTopicFallbackBatch } from "@/lib/custom-topic-fallback";
 import { rubyPairsForText } from "@/lib/pinyin-ruby";
 import {
   senderPromptsFromTurns,
@@ -260,25 +261,26 @@ export async function POST(request: Request) {
     }
   } catch {
     if (customTopic) {
-      return NextResponse.json(
-        {
-          error:
-            "Custom lessons are unavailable right now — try a preset scenario instead.",
-        },
-        { status: 503 },
+      cues = buildCustomTopicFallbackBatch(
+        customTopic,
+        partnerLearning,
+        speakerNative,
+        chineseVariant,
       );
+      source = "static";
+    } else {
+      // Static fallback — skip any phrases that were used in prior lessons.
+      const staticAll = pickStaticConversationBatch(
+        scenario.id,
+        partnerLearning,
+        speakerNative,
+        chineseVariant,
+      );
+      cues = usedKeySet.size
+        ? staticAll.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
+        : staticAll;
+      source = "static";
     }
-    // Static fallback — skip any phrases that were used in prior lessons.
-    const staticAll = pickStaticConversationBatch(
-      scenario.id,
-      partnerLearning,
-      speakerNative,
-      chineseVariant,
-    );
-    cues = usedKeySet.size
-      ? staticAll.filter((c) => !usedKeySet.has(phraseKey(c.cue)))
-      : staticAll;
-    source = "static";
   }
 
   // Top up to exactly `count` turns without repeating used or already-selected keys.

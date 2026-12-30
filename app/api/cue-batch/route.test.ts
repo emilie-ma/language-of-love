@@ -71,21 +71,44 @@ describe("POST /api/cue-batch", () => {
     expect(data.cues.every((c) => c.ruby == null)).toBe(true);
   });
 
-  it("returns 503 instead of unrelated static prompts when customTopic has no AI key", async () => {
-    const prevKey = process.env.OPENAI_API_KEY;
-    delete process.env.OPENAI_API_KEY;
+  it("generates topic-relevant customTopic cues even without an AI key", async () => {
+    const prevAnthropic = process.env.ANTHROPIC_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
     try {
       const res = await cueBatchRequest({
+        partnerLearning: "zh-CN",
+        speakerNative: "en",
+        count: 4,
+        customTopic: "Ordering a drink",
+      });
+      expect(res.status).toBe(200);
+      const data = await json<{
+        cues: { cue: string; hint: string; ruby?: { char: string; py: string }[] }[];
+        scenarioId: string;
+        scenarioLabel: string;
+      }>(res);
+      expect(data.cues).toHaveLength(4);
+      expect(data.scenarioId).toBe("custom");
+      expect(data.scenarioLabel).toBe("Ordering a drink");
+      expect(data.cues[0]?.ruby?.length).toBeGreaterThan(0);
+
+      const res2 = await cueBatchRequest({
         partnerLearning: "es",
         speakerNative: "en",
         count: 4,
-        customTopic: "Ordering boba",
+        customTopic: "Adopting a golden retriever",
       });
-      expect(res.status).toBe(503);
-      const data = await json<{ error?: string }>(res);
-      expect(data.error).toMatch(/Custom lessons/i);
+      expect(res2.status).toBe(200);
+      const data2 = await json<{
+        cues: { cue: string; hint: string }[];
+        scenarioId: string;
+        scenarioLabel: string;
+      }>(res2);
+      expect(data2.cues).toHaveLength(4);
+      expect(data2.scenarioId).toBe("custom");
+      expect(data2.cues[0]?.cue).toContain("Adopting a golden retriever");
     } finally {
-      if (prevKey !== undefined) process.env.OPENAI_API_KEY = prevKey;
+      if (prevAnthropic !== undefined) process.env.ANTHROPIC_API_KEY = prevAnthropic;
     }
   });
 });

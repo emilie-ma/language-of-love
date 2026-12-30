@@ -3,7 +3,6 @@ import SwiftUI
 struct RootView: View {
     @EnvironmentObject private var session: SessionStore
     @EnvironmentObject private var appModel: AppViewModel
-    @State private var showingOpeningAnimation = true
 
     var body: some View {
         ZStack {
@@ -13,18 +12,6 @@ struct RootView: View {
                 } else {
                     OnboardingView()
                 }
-            }
-
-            if showingOpeningAnimation {
-                AppOpeningAnimationView {
-                    appModel.openingAnimationActive = false
-                    withAnimation(.easeOut(duration: 0.2)) {
-                        showingOpeningAnimation = false
-                    }
-                }
-                .transition(.opacity)
-                .zIndex(100)
-                .allowsHitTesting(true)
             }
         }
         .onAppear {
